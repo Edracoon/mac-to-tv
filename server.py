@@ -363,6 +363,7 @@ class TVPlayer:
         self.shared = {}  # token → what the TV may fetch: the video (a Path, or a dict for a relayed address or a live stream), its .srt
         self.sub_url = None  # address of the external subtitles for the current video
         self.job = Launches()
+        self.away_until = 0  # the TV did not answer: until then, the page's status polls are told so without asking it again
 
     # the TV itself
 
@@ -372,7 +373,9 @@ class TVPlayer:
         return self.tv
 
     def soap(self, service, action, args="", timeout=4):
-        return self.need().soap(service, action, args, timeout=timeout)
+        out = self.need().soap(service, action, args, timeout=timeout)
+        self.away_until = 0  # it answers
+        return out
 
     def dial(self, app, method="GET", body=None):
         return self.need().dial(app, method, body)
@@ -543,7 +546,19 @@ class TVPlayer:
     def public_status(self):
         """status() for the page, without the address the video is served at: that address is for the TV only.
         `playing` changes when the video changes, which is all the page needs to know."""
-        s = self.status()
+        # A TV that is off is not an error: the page asks every few seconds, and looking for the TV on the network takes
+        # 6 s each time. Say "offline" (the page shows it), and only look again every 15 s.
+        if not self.tv:
+            return {"offline": "no TV selected"}
+        if time.time() < self.away_until:
+            return {"offline": "the TV does not answer"}
+        try:
+            s = self.status()
+        except (RuntimeError, OSError) as e:
+            if isinstance(e, urllib.error.HTTPError):
+                raise  # the TV answered, with a refusal: that one is worth showing
+            self.away_until = time.time() + 15
+            return {"offline": str(e)}
         uri = s.pop("TrackURI", "")
         s["playing"] = hashlib.sha1(uri.encode()).hexdigest()[:12] if uri else ""
         return s

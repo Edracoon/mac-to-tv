@@ -728,6 +728,7 @@ function updateMini() {
 async function refresh() {
   try {
     const s = await api('status'), tvState = s.CurrentTransportState;
+    if (s.offline) throw new Error(s.offline);  // TV off or none chosen: not a failed request, just nothing to show
     if (offline) { offline = false; loadInfo(); }  // the TV is back: re-read what its remote can do
     $('#state').textContent = STATES[tvState] || tvState;
     $('#state').className = 'pill on';

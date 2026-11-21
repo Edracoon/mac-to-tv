@@ -124,6 +124,25 @@ class PlayingOnTheTV(unittest.TestCase):
         self.assertEqual(tv.live_position(live), 1230)
 
 
+    def test_a_tv_that_is_off_is_said_offline_and_not_asked_again_at_every_poll(self):
+        class Off:
+            asked = 0
+
+            def soap(self, *a, **k):
+                Off.asked += 1
+                raise RuntimeError("TV 10.0.0.9 not found on the network (switched off?)")
+        tv = server.TVPlayer()
+        self.assertEqual(tv.public_status(), {"offline": "no TV selected"})
+        tv.tv = Off()
+        self.assertIn("not found", tv.public_status()["offline"])
+        asked = Off.asked
+        self.assertEqual(tv.public_status(), {"offline": "the TV does not answer"})  # the poll that follows: answered at once
+        self.assertEqual(Off.asked, asked)
+        tv.away_until = 0  # 15 s later
+        tv.public_status()
+        self.assertGreater(Off.asked, asked)
+
+
 class KeptOnDisk(unittest.TestCase):
     def test_the_position_of_a_catalog_movie_is_recorded(self):
         with tempfile.TemporaryDirectory() as d:
