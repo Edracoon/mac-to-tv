@@ -183,6 +183,9 @@ ol b{display:inline-block;width:2.2em;color:var(--muted);font-weight:500}
 /* ---- Catalog ---- */
 .bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
 .bar input{flex:1 1 220px}
+#cfilters{margin-top:-6px}
+#cfilters select,#cfilters button{font-size:13px;padding:6px 8px}
+#cnote{margin:-6px 0 12px;font-size:13px}
 select{font:inherit;font-size:14px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);max-width:100%}
 #grid,.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:14px 12px}
 .vgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px 12px}
@@ -348,6 +351,30 @@ body.hasmini #toast{bottom:76px}
         <select id="cat" title="Catalog"></select>
         <select id="genre" title="Genre"></select>
       </form>
+      <div class="bar" id="cfilters">
+        <select id="csort" title="Order">
+          <option value="">Catalog order</option><option value="rating">Best rated first</option><option value="new">Newest first</option>
+          <option value="old">Oldest first</option><option value="short">Shortest first</option><option value="long">Longest first</option><option value="name">A to Z</option>
+        </select>
+        <select id="crate" title="Rating">
+          <option value="">Any rating</option><option value="6">★ 6 and more</option><option value="7">★ 7 and more</option><option value="8">★ 8 and more</option>
+        </select>
+        <select id="cyear" title="Year">
+          <option value="">Any year</option><option value="2020">2020s</option><option value="2010">2010s</option><option value="2000">2000s</option>
+          <option value="1990">1990s</option><option value="1980">1980s</option><option value="0">Before 1980</option>
+        </select>
+        <select id="clen" title="Length">
+          <option value="">Any length</option><option value="0-90">Under 1 h 30</option><option value="90-120">1 h 30 to 2 h</option><option value="120-999">Over 2 h</option>
+        </select>
+        <select id="cstatus" title="Status" hidden>
+          <option value="">Running or ended</option><option value="Continuing">Still running</option><option value="Ended">Ended</option>
+        </select>
+        <select id="cseen" title="What you have watched">
+          <option value="">Watched or not</option><option value="hide">Hide what I watched</option><option value="started">Only what I started</option>
+        </select>
+        <button id="cclear" hidden>Clear filters</button>
+      </div>
+      <p class="muted" id="cnote" hidden></p>
       <div id="grid"></div>
       <button id="more" hidden>Show more</button>
     </section>
@@ -1122,12 +1149,14 @@ let ctype = 'movie';
 const catalogs = type => addons.flatMap(a => supports(a, 'catalog', null, type) ? (a.manifest.catalogs || []).filter(c => c.type === type).map(c => ({ a, c })) : []);
 function setCats() {
   cats = catalogs(ctype);
-  $('#q').value = ''; $('#q').placeholder = ctype === 'series' ? 'Search for a series…' : 'Search for a movie…';
+  $('#q').placeholder = ctype === 'series' ? 'Search for a series…' : 'Search for a movie…';
+  $('#clen').hidden = ctype === 'series'; $('#cstatus').hidden = ctype !== 'series';
   $('#cat').replaceChildren(...cats.map(({ a, c }, i) => el('option', { value: i, textContent: `${c.name || c.id} · ${a.manifest.name}` })));
-  catChanged();
+  shownQuery = null;
+  applyCatalog();
 }
-function setType(type) {
-  if (type === ctype) return;
+function setType(type) {  // called by route() for the Movies and Series views
+  if (type === ctype) return ready.then(applyCatalog);  // same kind: the address may still ask for other filters
   ctype = type;
   $('#grid').replaceChildren();
   ready.then(setCats);
@@ -1135,6 +1164,70 @@ function setType(type) {
 const filmCard = m => el('button', { className: 'card', title: m.name, onclick: () => openFilm(m.id, m.type) },
   el('img', { src: m.poster || '', alt: '', loading: 'lazy' }), el('div', { textContent: m.name }),
   el('small', { textContent: [m.releaseInfo || m.year, m.imdbRating && '★ ' + m.imdbRating].filter(Boolean).join(' · ') }));
+// ---- Order and filters of the catalog. An add-on only offers its catalogs and their genres: the rest is done here, on
+// the titles already loaded (50 per request). When a filter leaves too few of them, more are fetched, up to a limit.
+const FILTERS = ['csort', 'crate', 'cyear', 'clen', 'cstatus', 'cseen'];
+let loaded = [], pages = 0;
+const num = v => parseFloat(v) || 0;  // "8.4" → 8.4, "173 min" → 173, "2022–" → 2022, nothing → 0
+const facts = m => ({ rating: num(m.imdbRating), year: num(m.releaseInfo || m.year), mins: num(m.runtime) });
+function keep(m) {
+  const f = facts(m), rate = +$('#crate').value, decade = $('#cyear').value, [lo, hi] = $('#clen').value.split('-').map(Number);
+  const mine = seen[m.id] || Object.values(seen).find(p => p.series === m.id);  // a series is watched through its episodes
+  return (!rate || f.rating >= rate)
+    && (decade === '' || (f.year && (+decade ? f.year >= +decade && f.year < +decade + 10 : f.year < 1980)))
+    && ($('#clen').value === '' || $('#clen').hidden || (f.mins >= lo && f.mins < hi))
+    && ($('#cstatus').value === '' || $('#cstatus').hidden || m.status === $('#cstatus').value)
+    && ({ '': true, hide: !mine, started: !!mine })[$('#cseen').value];
+}
+const ORDERS = { rating: (a, b) => facts(b).rating - facts(a).rating, new: (a, b) => facts(b).year - facts(a).year,
+  old: (a, b) => (facts(a).year || 9999) - (facts(b).year || 9999), short: (a, b) => (facts(a).mins || 9999) - (facts(b).mins || 9999),
+  long: (a, b) => facts(b).mins - facts(a).mins, name: (a, b) => a.name.localeCompare(b.name) };
+function showFilms() {
+  const active = FILTERS.filter(id => !$('#' + id).hidden && $('#' + id).value), shown = loaded.filter(keep), order = ORDERS[$('#csort').value];
+  if (order) shown.sort(order);  // stable: ties keep the catalog order
+  $('#grid').replaceChildren(...shown.map(filmCard));
+  if (!shown.length) $('#grid').append(el('p', { className: 'muted', textContent: loaded.length ? 'Nothing matches among the titles loaded.' : 'Nothing found.' }));
+  $('#cclear').hidden = !active.length;
+  $('#cnote').hidden = !active.length || !loaded.length;
+  $('#cnote').textContent = `${shown.length} of the ${loaded.length} titles loaded` + ($('#more').hidden ? '.' : '. "Show more" looks further in the catalog.');
+  return shown.length;
+}
+// ---- The address carries the state of the catalog: /?rating=8&sort=rating#movies. Every change adds a step to the
+// browser's history, so "back" undoes it, a reload keeps it, and the link can be passed on.
+const CPARAMS = { sort: 'csort', rating: 'crate', year: 'cyear', length: 'clen', status: 'cstatus', seen: 'cseen' };
+const lastCatalog = { movie: '', series: '' };  // where each tab was left, to come back to it from another view
+let shownQuery = null;  // what the grid holds: kind, search, catalog, genre
+const catalogView = () => ['movies', 'series'].includes(document.body.dataset.view);
+function catalogQuery() {
+  const cur = cats[$('#cat').value];
+  const p = { q: $('#q').value.trim(), cat: +$('#cat').value && cur ? cur.c.id : '', genre: $('#genre').hidden ? '' : $('#genre').value };
+  for (const [name, id] of Object.entries(CPARAMS)) p[name] = $('#' + id).hidden ? '' : $('#' + id).value;
+  return new URLSearchParams(Object.entries(p).filter(([, v]) => v)).toString();
+}
+const viewUrl = view => location.pathname + (lastCatalog[{ movies: 'movie', series: 'series' }[view]] ? '?' + lastCatalog[{ movies: 'movie', series: 'series' }[view]] : '') + (view === 'home' ? '' : '#' + view);
+function pushCatalog() {  // a control was changed by hand
+  const qs = lastCatalog[ctype] = catalogQuery(), url = location.pathname + (qs ? '?' + qs : '') + '#' + (ctype === 'series' ? 'series' : 'movies');
+  if (url !== location.pathname + location.search + location.hash) history.pushState(null, '', url);
+}
+function fillGenres() {
+  const cur = cats[$('#cat').value], g = cur && extra(cur.c, 'genre');
+  $('#genre').replaceChildren(...(g && !g.isRequired ? [el('option', { value: '', textContent: 'All genres' })] : []),
+    ...((g && g.options) || []).map(o => el('option', { value: o, textContent: o })));
+  $('#genre').hidden = !g;
+}
+const pick = (sel, value) => { $(sel).value = [...$(sel).options].some(o => o.value === value) ? value : $(sel).options[0] ? $(sel).options[0].value : ''; };
+function applyCatalog() {  // the address → the controls, then load or filter what is not shown yet
+  if (!catalogView()) return;
+  const q = new URLSearchParams(location.search);
+  $('#q').value = q.get('q') || '';
+  $('#cat').value = Math.max(cats.findIndex(x => x.c.id === q.get('cat')), 0);
+  fillGenres();
+  pick('#genre', q.get('genre') || '');
+  for (const [name, id] of Object.entries(CPARAMS)) pick('#' + id, q.get(name) || '');
+  lastCatalog[ctype] = catalogQuery();
+  if ([ctype, $('#q').value, $('#cat').value, $('#genre').value].join('|') !== shownQuery) loadFilms(true);
+  else if (showFilms() < 24 && !$('#more').hidden) { pages = 0; loadFilms(false); }
+}
 async function loadPopular(type, box, grid) {  // home: the first catalog of each kind, as it comes
   const cur = catalogs(type)[0];
   if (!cur) return;
@@ -1148,16 +1241,9 @@ async function loadPopular(type, box, grid) {  // home: the first catalog of eac
 const saveAddons = list => api('config', { addons: list }).then(loadAddons).catch(e => toast('Error: ' + e.message));
 $('#addonform').addEventListener('submit', e => { e.preventDefault(); saveAddons([...addons.map(a => a.url), $('#addonurl').value]); $('#addonurl').value = ''; });
 
-function catChanged() {
-  const cur = cats[$('#cat').value], g = cur && extra(cur.c, 'genre');
-  $('#genre').replaceChildren(...(g && !g.isRequired ? [el('option', { value: '', textContent: 'All genres' })] : []),
-    ...((g && g.options) || []).map(o => el('option', { value: o, textContent: o })));
-  $('#genre').hidden = !g;
-  loadFilms(true);
-}
 async function loadFilms(reset) {
-  if (reset) { skip = 0; $('#grid').replaceChildren(); }
   const q = $('#q').value.trim();
+  if (reset) { skip = 0; pages = 0; loaded = []; $('#grid').replaceChildren(); shownQuery = [ctype, q, $('#cat').value, $('#genre').value].join('|'); }
   const cur = q ? (cats.find(x => extra(x.c, 'search')) || cats[$('#cat').value]) : cats[$('#cat').value];
   if (!cur) { $('#grid').replaceChildren(el('p', { className: 'muted', textContent: 'No catalog add-on reachable.' })); return; }
   const ex = [];
@@ -1168,16 +1254,20 @@ async function loadFilms(reset) {
     const type = ctype, { metas = [] } = await jget(`${cur.a.url}/catalog/${type}/${cur.c.id}${ex.length ? '/' + ex.join('&') : ''}.json`);
     if (type !== ctype) return;  // the other tab was opened in the meantime
     metas.forEach(m => { m.type = type; films[m.id] = m; });
-    $('#grid').append(...metas.map(filmCard));
+    loaded.push(...metas.filter(m => !loaded.some(l => l.id === m.id)));
     skip += metas.length;
+    pages++;
     $('#more').hidden = q || metas.length < 20 || !extra(cur.c, 'skip');
-    if (!$('#grid').children.length) $('#grid').append(el('p', { className: 'muted', textContent: 'Nothing found.' }));
+    // filters that leave less than a screenful: look further by ourselves, 5 requests at most per click
+    if (showFilms() < 24 && !$('#more').hidden && pages % 5) return loadFilms(false);
   } catch (e) { toast('Catalog unreachable: ' + e.message); }
 }
-$('#cat').addEventListener('change', catChanged);
-$('#genre').addEventListener('change', () => loadFilms(true));
-$('#searchform').addEventListener('submit', e => { e.preventDefault(); loadFilms(true); });
+$('#cat').addEventListener('change', () => { fillGenres(); loadFilms(true); pushCatalog(); });
+$('#genre').addEventListener('change', () => { loadFilms(true); pushCatalog(); });
+$('#searchform').addEventListener('submit', e => { e.preventDefault(); loadFilms(true); pushCatalog(); });
 $('#more').addEventListener('click', () => loadFilms(false));
+FILTERS.forEach(id => $('#' + id).addEventListener('change', () => { pushCatalog(); if (showFilms() < 24 && !$('#more').hidden) { pages = 0; loadFilms(false); } }));
+$('#cclear').addEventListener('click', () => { FILTERS.forEach(id => { $('#' + id).value = ''; }); pushCatalog(); showFilms(); });
 
 // Movies started or finished (progress.json on the server side): "Continue or rewatch" row + buttons on the movie sheet
 // Similarity between the release a subtitle file targets and the video file (source, resolution, year, group)
@@ -1242,7 +1332,7 @@ async function showFilm(id, fromUrl = {}) {
   $('#finfo').textContent = $('#fdesc').textContent = $('#fcast').textContent = '';
   $('#fepbox').hidden = true;
   $('#fback').textContent = type === 'series' ? '‹ Series' : '‹ Movies';
-  $('#fback').onclick = () => go(location.pathname + (type === 'series' ? '#series' : '#movies'));
+  $('#fback').onclick = () => go(viewUrl(type === 'series' ? 'series' : 'movies'));
   const blank = text => {
     $('#fstreams').replaceChildren(text);
     $('#fsubs').replaceChildren(el('option', { value: '', textContent: 'No subtitles' }));
@@ -1462,7 +1552,7 @@ async function loadHome() {
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-go]');
-  if (b) go(location.pathname + '#' + b.dataset.go);
+  if (b) go(viewUrl(b.dataset.go));
 });
 
 // ---- Views: the address says which one is shown (?film=… for a movie page, otherwise #movies, #youtube, #files, #settings, #player) ----
@@ -1486,7 +1576,7 @@ function go(url) { history.pushState(null, '', url); route(); }
 addEventListener('popstate', route);
 $('#tabs').addEventListener('click', e => {
   const a = e.target.closest('a');
-  if (a) { e.preventDefault(); go(location.pathname + (a.dataset.view === 'home' ? '' : '#' + a.dataset.view)); }
+  if (a) { e.preventDefault(); go(viewUrl(a.dataset.view)); }
 });
 $('#fab').addEventListener('click', () => $('#remotedlg').open ? $('#remotedlg').close() : $('#remotedlg').showModal());
 $('#rclose').addEventListener('click', () => $('#remotedlg').close());

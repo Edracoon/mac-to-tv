@@ -11,7 +11,8 @@ plays on the TV. No box to buy, no app to install on the TV, no account.
 
 ## What you get
 
-- **A catalog of movies and series**, with search, genres, posters and descriptions. Each one has its page; series are
+- **A catalog of movies and series**, with search, genres, posters and descriptions. Order it by rating, year or
+  length, keep only the best rated or a decade, hide what you have watched. Each title has its page; series are
   listed season by season, with what you have already watched.
 - **No waiting for a download.** A movie plays while it downloads, and the player shows how far ahead the download
   is.

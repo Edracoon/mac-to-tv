@@ -35,6 +35,15 @@ The page queries Stremio-format add-ons directly (open protocol: `manifest.json`
   (`https://opensubtitles-v3.strem.io`, subtitles), the two official Stremio add-ons.
 - No **source** add-on is provided: add some in the page ("Add-ons", below the catalog) by pasting
   the address of its `manifest.json`. Without one, the detail pages are shown but have nothing to play.
+- **Order and filters** of the catalog (best rated, newest, shortest…; minimum rating, decade, length, running or
+  ended series, watched or not) are applied by the page to the titles already loaded: an add-on only offers its
+  catalogs and their genres. A filter that leaves less than a screenful makes the page fetch further, 5 requests of
+  50 titles at most per click; the line under the filters says how many titles were looked at. So "best rated" means
+  best rated among those, not of the whole catalog.
+- **The address holds the state of the catalog**: search, catalog, genre, order and filters, as in
+  `/?genre=Crime&sort=rating&rating=8&year=1990#movies`. Each change is a step in the browser's history ("back"
+  undoes it), a reload keeps it, and the link can be passed on. The Movies and Series tabs come back to where each
+  was left; nothing is kept from one visit to the next.
 - A click on a source calls `POST /api/play`: torrent (`infoHash`) → TorrServer; direct link (`url`) → relayed as is.
 - Subtitles chosen in the detail page → downloaded into `cache/subs/` then burned in (live stream, sound converted to stereo AAC).
 - **Automatic subtitle selection and checking.** An add-on's file is often timed for another
