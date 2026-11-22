@@ -94,6 +94,9 @@ the TV, which plays the first; a browser plays the first too and offers no other
 - What a torrent holds never changes, so the answer is kept in `cache/tracks/`: opening it the first time takes
   seconds to a minute (the wait is for peers), any later time the list comes at once, and the torrent is still opened
   in the background so that Play finds it ready.
+- A source that names no tracker gets a fixed list of public ones in its magnet link (`TRACKERS` in `sources.py`):
+  peers are found sooner than by the DHT alone, which shortens this wait and the one at Play. The torrent is thus
+  announced to those trackers.
 - Limits: no choice for a link (YouTube…) or a pasted torrent link; for a file of the Mac, in the player only.
   The subtitles inside a file are listed for information but cannot be shown: the TV ignores them, and reading
   them out means reading the whole movie. They serve as the reference of the timing check.

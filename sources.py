@@ -222,13 +222,21 @@ class TorrServer:
 torrserver = TorrServer()
 
 
+# Public trackers, for a source that names none: peers are then found by them as well as by the DHT. Measured on 6
+# torrents, 34 shuffled tries: header of the movie read after 2.7 s (median) with them, 11.2 s without.
+# ponytail: a fixed list; trackers die, refresh it from a maintained list (ngosang/trackerslist) if launches get slow again
+TRACKERS = ["udp://tracker.opentrackr.org:1337/announce", "udp://open.demonii.com:1337/announce", "udp://open.stealth.si:80/announce",
+            "udp://tracker.torrent.eu.org:451/announce", "udp://exodus.desync.com:6969/announce", "udp://explodie.org:6969/announce",
+            "udp://tracker.openbittorrent.com:6969/announce", "udp://opentracker.i2p.rocks:6969/announce"]
+
+
 def add_on_source(a, beside=None):
     """A source returned by a Stremio add-on, torrent (infoHash) or direct link (url) → (address the Mac can read, name, size).
     beside: see TorrServer.file()."""
     if a.get("infoHash"):
         if not re.fullmatch(r"[0-9a-fA-F]{40}", a["infoHash"]):
             raise ValueError("invalid torrent identifier")
-        trackers = [s.split(":", 1)[1] for s in a.get("sources") or [] if isinstance(s, str) and s.startswith("tracker:")]
+        trackers = [s.split(":", 1)[1] for s in a.get("sources") or [] if isinstance(s, str) and s.startswith("tracker:")] or TRACKERS
         link = f"magnet:?xt=urn:btih:{a['infoHash']}" + "".join("&tr=" + quote(t, safe="") for t in trackers)
         return torrserver.file(link, a.get("fileIdx"), a.get("filename"), beside)
     if re.match(r"https?://", a.get("url") or ""):
