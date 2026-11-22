@@ -46,7 +46,7 @@ import sources
 import subs as subslib
 import tv as tvlib
 from sources import CACHE, MIME, about, add_on_source, history, is_torrent, link_info, media_fetch, torrserver, youtube_id, yt_search
-from subs import fetch_subs, probe, vtt
+from subs import fetch_subs, media_info, probe, vtt
 
 PORT = int(os.environ.get("PORT", "8765"))
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
@@ -201,7 +201,7 @@ class Progress:
             with self.lock:
                 old = self.films.get(film["id"], {})
                 self.films[film["id"]] = {"id": film["id"], "title": title, "poster": film.get("poster"),
-                                          "play": {k: a[k] for k in ("infoHash", "fileIdx", "filename", "url", "sources", "subs", "subDelay", "title", "poster") if a.get(k) is not None},
+                                          "play": {k: a[k] for k in ("infoHash", "fileIdx", "filename", "url", "sources", "subs", "subDelay", "audio", "title", "poster") if a.get(k) is not None},
                                           "position": start, "duration": old.get("duration", 0), "updated": int(time.time()),
                                           # an episode: its series (id and name), to group and resume by series on the page
                                           **{k: str(film[k])[:200] for k in ("series", "show") if film.get(k)},
@@ -300,9 +300,10 @@ def needs_convert(vcodec, acodec):
 FFMPEG_SUBS = next((p for p in ("/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg", "/usr/local/opt/ffmpeg-full/bin/ffmpeg") if os.path.exists(p)), "ffmpeg")
 
 
-def ffmpeg_inputs(inputs, offset, first=""):
+def ffmpeg_inputs(inputs, offset, first="", audio=None):
     """ffmpeg arguments that read `inputs` ([(address, HTTP headers)]) from second `offset`, picture and sound mapped:
-    every track, or with first=":0" only the first picture and the first sound of each input."""
+    every track, or with first=":0" only the first picture and the first sound of each input.
+    audio: rank of the only sound track to keep (see pick_audio)."""
     cmd = []
     for u, headers in inputs:
         if u.startswith("http"):
@@ -315,12 +316,21 @@ def ffmpeg_inputs(inputs, offset, first=""):
             cmd += ["-ss", str(offset)]
         cmd += ["-i", u]
     for i in range(len(inputs)):
-        cmd += ["-map", f"{i}:v{first}?", "-map", f"{i}:a{first}?"]
+        cmd += ["-map", f"{i}:v{first}?", "-map", f"{i}:a{first if audio is None else f':{audio}'}?"]
     return cmd
 
 
+def pick_audio(info, audio):
+    """info: what media_info() says of a file; audio: the rank of the sound track asked for, if any.
+    Returns (rank of the track to single out, or None to send the sound as the file has it; codec of what will be heard).
+    None for the first track too: a player takes that one by itself, and the file can then go as it is."""
+    tracks = info["audio"]
+    n = audio if isinstance(audio, int) and 0 < audio < len(tracks) else None
+    return n, tracks[n or 0]["codec"] if tracks else ""
+
+
 def live_cmd(live):
-    cmd = [FFMPEG_SUBS if live.get("subs") else "ffmpeg", "-v", "error"] + ffmpeg_inputs(live["inputs"], live["offset"])
+    cmd = [FFMPEG_SUBS if live.get("subs") else "ffmpeg", "-v", "error"] + ffmpeg_inputs(live["inputs"], live["offset"], audio=live.get("audio"))
     if live.get("convert") and not live.get("subs"):
         # A format the TV cannot decode: re-encode only what is needed, copy the rest
         video = ["-c:v", "h264_videotoolbox", "-b:v", "8M", "-pix_fmt", "yuv420p"] if "video" in live["convert"] else ["-c:v", "copy"]
@@ -363,6 +373,10 @@ class TVPlayer:
         self.shared = {}  # token → what the TV may fetch: the video (a Path, or a dict for a relayed address or a live stream), its .srt
         self.sub_url = None  # address of the external subtitles for the current video
         self.job = Launches()
+        # The video on the TV, when its sound track or subtitles can be changed: {"how": (method, arguments it was launched
+        # with), "tracks": its sound tracks, "audio": the one singled out or None, "subs": address of the subtitles or "",
+        # "name": file name}
+        self.now = None
         self.away_until = 0  # the TV did not answer: until then, the page's status polls are told so without asking it again
 
     # the TV itself
@@ -536,6 +550,9 @@ class TVPlayer:
         src = self.current()
         if isinstance(src, dict) and src.get("about"):
             s["about"] = src["about"]
+        if src is not None and self.now and self.now["how"]:
+            s["choice"] = {"kind": self.now["how"][0], "tracks": self.now["tracks"], "audio": self.now["audio"] or 0,
+                           "subs": self.now["subs"], "name": self.now["name"]}
         if torrent_hash(src):
             try:
                 s["torrent"] = torrserver.health(src, secs(s.get("TrackDuration")), secs(s.get("RelTime")))
@@ -621,6 +638,7 @@ class TVPlayer:
         try:
             return self.transport("stop")
         finally:
+            self.now = None
             self.shared.clear()  # stopped: nothing is served any more…
             only_torrent()  # …and nothing keeps downloading
 
@@ -638,63 +656,100 @@ class TVPlayer:
 
     # launching a video, by kind of source
 
-    def cast(self, path, burn=None):
-        """A file of the Mac. burn: .srt file to burn into the picture (the video then goes through the live stream)."""
+    def cast(self, path, burn=None, audio=None, start=0):
+        """A file of the Mac. burn: .srt file to burn into the picture (the video then goes through the live stream);
+        audio: rank of the sound track to play; start: at this second."""
         p = allowed_file(path, MIME)
         mime = MIME.get(p.suffix.lower()) or mimetypes.guess_type(p.name)[0] or "video/mp4"
         title = re.sub(r" \[[\w-]{11}\]$", "", p.stem)
         if burn:
             burn = allowed_file(burn, {".srt"})
-        duration, _, vcodec, acodec = probe(str(p)) if mime.startswith("video") else (0, None, "", "")
-        convert = needs_convert(vcodec, acodec)
-        if burn or convert:
-            return self.start_live({"title": title, "duration": duration, "thumbnail": None, "offset": 0,
-                                    "inputs": [(str(p), "")], "subs": burn, "convert": convert})
+        info = media_info(str(p)) if mime.startswith("video") else {"duration": 0, "video": "", "audio": [], "subs": []}
+        n, acodec = pick_audio(info, audio)
+        convert = needs_convert(info["video"], acodec)
+        self.now = {"how": ("cast", {"path": str(p), "burn": burn and str(burn), "audio": n}), "tracks": info["audio"], "audio": n, "subs": "", "name": p.name}
+        if burn or convert or n:  # another sound track than the first: only a stream can leave the others out
+            return self.start_live({"title": title, "duration": info["duration"], "thumbnail": None, "offset": max(int(start), 0),
+                                    "inputs": [(str(p), "")], "subs": burn, "convert": convert, "audio": n})
         srt = p.with_suffix(".srt")
         self.send(self.share(p, p.name, srt if srt.is_file() else None), title, mime, DLNA_FLAGS, f' size="{p.stat().st_size}"')
+        self.seek_once_playing(start)
         return {"title": title}
 
     def stream_link(self, url):
         """The page of a video site."""
+        self.now = None
         return self.start_live(link_info(url))
 
     def cast_torrent(self, link):
         url, name, size = torrserver.file(link)
-        return self.play_url(url, name, Path(name).stem, size)
+        out = self.play_url(url, name, Path(name).stem, size)
+        self.now = None  # ponytail: no way back to a pasted torrent link; keep the link in `how` to offer its tracks too
+        return out
 
     def play(self, a):
         """A source returned by a Stremio add-on."""
         url, name, size = add_on_source(a)
         title, film, start = progress.launched(a)
-        return self.play_url(url, name, title, size, a.get("subs"), a.get("poster"), film, start, float(a.get("subDelay") or 0), sub_alts(a), film_facts(a))
+        out = self.play_url(url, name, title, size, a.get("subs"), a.get("poster"), film, start, float(a.get("subDelay") or 0), sub_alts(a), film_facts(a), a.get("audio"))
+        self.now["how"] = ("play", {k: v for k, v in a.items() if k != "start"})
+        return out
 
-    def play_url(self, url, name, title, size=None, subs=None, poster=None, film=None, start=0, delay=0, alts=(), facts=None):
+    def switch(self, a):
+        """Another sound track and/or other subtitles for the video on the TV: it is launched again, where it is.
+        a: {"audio": rank} and/or {"subs": address of a .srt or "" for none, "subsAlt": [other files of that language]}."""
+        if self.current() is None or not self.now or not self.now["how"]:
+            raise ValueError("nothing to change on what is playing")
+        how, args = self.now["how"]
+        try:
+            start = secs(self.status().get("RelTime"))
+        except Exception:
+            start = 0
+        if "audio" in a and not isinstance(a["audio"], int):
+            raise ValueError("invalid sound track")
+        args = {**args, **{k: a[k] for k in ("audio", "subs", "subsAlt") if k in a}}
+        if how == "cast":
+            return self.cast(args["path"], args.get("burn"), args.get("audio"), start)
+        if "subs" in a:
+            args["subDelay"] = 0  # a delay set by hand was for the other file
+        return self.play({**args, "start": start})
+
+    def seek_once_playing(self, start):
+        """Resumes a file sent as it is: the TV can only seek once playback has started."""
+        if not start:
+            return
+        step(f"Resuming at {hms(start)}")
+        for _ in range(40):
+            if self.soap("AVTransport", "GetTransportInfo", I0).get("CurrentTransportState") == "PLAYING":
+                break
+            time.sleep(0.5)
+        self.soap("AVTransport", "Seek", f"{I0}<Unit>REL_TIME</Unit><Target>{hms(start)}</Target>")
+
+    def play_url(self, url, name, title, size=None, subs=None, poster=None, film=None, start=0, delay=0, alts=(), facts=None, audio=None):
         """Plays on the TV an address the Mac can read (local TorrServer or direct link), relayed by us.
         subs: address of a .srt to burn in → goes through the live stream (re-encoding).
-        film: movie identifier, so that record() keeps the position; start: resume at this second."""
+        film: movie identifier, so that record() keeps the position; start: resume at this second.
+        audio: rank of the sound track to play."""
         torrent = torrserver.source(url, size)
         step("Checking the format")
-        duration, track, vcodec, acodec = probe(url)
+        info = media_info(url)
+        duration, track, vcodec, _ = probe(url, info)
+        n, acodec = pick_audio(info, audio)
         convert = needs_convert(vcodec, acodec)
-        if subs or convert:
+        self.now = {"how": None, "tracks": info["audio"], "audio": n, "subs": subs or "", "name": name}
+        if subs or convert or n:  # another sound track than the first: only a stream can leave the others out
             live = {"title": title, "thumbnail": poster, "offset": start, "inputs": [(url, "")], "film": film, "sub_delay": delay,
-                    "duration": duration, "convert": convert, "torrent": torrent, "about": facts}
+                    "duration": duration, "convert": convert, "torrent": torrent, "about": facts, "audio": n}
             if subs:
                 step("Preparing subtitles")
                 synced_subs(live, url, subs, alts, track)
-            else:
+            elif convert:
                 step("Converting for the TV", " and ".join(f"{c.upper()} {k}" for k, c in (("video", vcodec), ("audio", acodec)) if k in convert))
             return self.start_live(live)
         mime = MIME.get(Path(name).suffix.lower(), "video/mp4")
         src = {"proxy": url, "title": title, "mime": mime, "thumbnail": poster, "torrent": torrent, "about": facts}
         self.send(self.share(src, name), title, mime, DLNA_FLAGS, f' size="{size}"' if size else "")
-        if start:
-            step(f"Resuming at {hms(start)}")
-            for _ in range(40):  # the TV can only seek once playback has started
-                if self.soap("AVTransport", "GetTransportInfo", I0).get("CurrentTransportState") == "PLAYING":
-                    break
-                time.sleep(0.5)
-            self.soap("AVTransport", "Seek", f"{I0}<Unit>REL_TIME</Unit><Target>{hms(start)}</Target>")
+        self.seek_once_playing(start)
         src["film"] = film  # only now: record() must not keep "0:03" before the resume seek
         return {"title": title}
 
@@ -735,7 +790,7 @@ def watch_cmd(src, start):
         if start and src["vcodec"]:
             start += 0.2  # ffmpeg aims a little before the second asked for (B-frames): asked for a key frame, it would start on the one before
     audio = ["-c:a", "aac", "-ac", "2", "-b:a", "192k"] if "audio" in src["convert"] else ["-c:a", "copy"]
-    return (["ffmpeg", "-v", "error"] + ffmpeg_inputs(src["inputs"], start, ":0") + video + audio
+    return (["ffmpeg", "-v", "error"] + ffmpeg_inputs(src["inputs"], start, ":0", src.get("audio")) + video + audio
             + ["-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"])
 
 
@@ -790,20 +845,25 @@ class BrowserPlayer:
                    "thumbnail": a.get("poster"), "torrent": torrserver.source(url, size)}
         if "vcodec" not in src:
             step("Checking the format")
-            src["duration"], track, src["vcodec"], src["acodec"] = probe(src["inputs"][0][0])
+            info = media_info(src["inputs"][0][0])
+            src["duration"], track, src["vcodec"], _ = probe("", info)
+            src["audio"], src["acodec"] = pick_audio(info, a.get("audio"))
+            src["tracks"] = info["audio"]
         if kind not in ("file", "link") and a.get("subs"):
             step("Preparing subtitles")
             src["sub_delay"] = float(a.get("subDelay") or 0)
             synced_subs(src, src["proxy"], a["subs"], sub_alts(a), track)
         src["convert"] = browser_convert(src["vcodec"], src["acodec"])
-        src["direct"] = not src["convert"] and len(src["inputs"]) == 1 and Path(src["name"]).suffix.lower() in BROWSER_FILES
+        # a browser plays the first sound track of a file and offers no other: another one goes through a stream
+        src["direct"] = not src["convert"] and not src.get("audio") and len(src["inputs"]) == 1 and Path(src["name"]).suffix.lower() in BROWSER_FILES
         if src["convert"]:
             step("Converting for the browser", " and ".join(f"{src[k[0] + 'codec'].upper()} {k}" for k in src["convert"]))
         src.update(token=secrets.token_urlsafe(16), seen=time.time(), mime=MIME.get(Path(src["name"]).suffix.lower(), "video/mp4"))
         self.watching.clear()
         self.watching[src["token"]] = src
         return {"token": src["token"], "title": src["title"], "duration": src.get("duration") or 0, "direct": src["direct"], "start": start,
-                "about": src.get("about") or {}, "poster": src.get("thumbnail") or "", "torrent": bool(src.get("torrent")), **watch_subs(src)}
+                "about": src.get("about") or {}, "poster": src.get("thumbnail") or "", "torrent": bool(src.get("torrent")), **watch_subs(src),
+                "tracks": src.get("tracks") or [], "audio": src.get("audio") or 0, "name": src["name"]}
 
     def report(self, a):
         """Every 10 s the page says where its player is: counts the time played, records the position of a catalog movie,
@@ -852,6 +912,41 @@ progress = Progress(HERE / "progress.json")
 stats = Stats(HERE / "stats.json")
 tv_player = TVPlayer()
 browser = BrowserPlayer()
+
+
+looked_at = {}  # source → what it holds, for the page to offer its sound tracks before Play
+looking = set()  # torrents being opened for that right now: one must not drop the other (two clicks in a row, two pages)
+
+
+def source_tracks(a):
+    """What a source holds, before it is played: {"name", "duration", "audio": [tracks], "subs": [tracks]} (see
+    media_info). a: a source returned by a Stremio add-on, or {"path": a file of the Mac}.
+    For a torrent, it has to be opened: it is added beside what is playing, and dropped with the next launch or stop."""
+    key = json.dumps([a.get(k) for k in ("infoHash", "fileIdx", "filename", "url", "path")])
+    if key not in looked_at:
+        mine.job = Launches()  # its stages ("Finding torrent sources") are nobody's launch
+        mine.id = mine.job.id
+        try:
+            if a.get("path"):
+                p = allowed_file(a["path"], MIME)
+                url, name = str(p), p.name
+                info = media_info(url)
+            else:
+                h = str(a.get("infoHash") or "").lower()
+                looking.add(h)
+                try:
+                    url, name, _ = add_on_source(a, beside={torrent_hash(tv_player.current()), torrent_hash(browser.current())} | looking)
+                    info = media_info(url)
+                finally:
+                    looking.discard(h)
+        finally:
+            del mine.job, mine.id
+        if not info["video"] and not info["audio"]:
+            raise ValueError("this source could not be read")
+        if len(looked_at) > 200:
+            looked_at.clear()
+        looked_at[key] = {"name": name, "duration": info["duration"], "audio": info["audio"], "subs": info["subs"]}
+    return looked_at[key]
 
 
 def only_torrent(keep=None):
@@ -1004,7 +1099,7 @@ def post_action(path, a):
             return tv_player.stop()
         return tv_player.transport(a.get("action"), a.get("seconds", 0))
     if path == "/api/cast":
-        return tv_player.job.run(Path(str(a.get("path", ""))).name, tv_player.cast, a["path"], a.get("burn"))
+        return tv_player.job.run(Path(str(a.get("path", ""))).name, tv_player.cast, a["path"], a.get("burn"), a.get("audio"))
     if path == "/api/youtube":
         return tv_player.dial("YouTube", "POST", f"v={youtube_id(a['url'])}".encode())
     if path == "/api/castlink":
@@ -1012,6 +1107,10 @@ def post_action(path, a):
             return tv_player.job.run("Torrent", tv_player.cast_torrent, a["url"])
         return tv_player.job.run(urlparse(str(a["url"])).hostname or "Link",
                                  lambda: tv_player.cast(media_fetch(a["url"])) if a.get("mode") == "download" else tv_player.stream_link(a["url"]))
+    if path == "/api/tracks":
+        return source_tracks(a)
+    if path == "/api/switch":
+        return tv_player.job.run(tv_player.job.title or "Video", tv_player.switch, a)
     if path == "/api/subdelay":
         return tv_player.sub_delay(a)
     if path == "/api/play":
@@ -1121,7 +1220,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/config": config.addons,
             "/api/links": lambda: {"links": lan_links()},
             "/api/job": tv_player.job.public,
-            "/api/watchjob": browser.job.public,
+            "/api/watchjob": lambda: {**browser.job.public(), "watching": browser.current() is not None},
             "/api/tvs": lambda: {"tvs": tvlib.discover(), "current": tv_player.tv.ip if tv_player.tv else None},
             "/api/channels": lambda: tv_player.need().channels(),
             "/api/progress": progress.list,

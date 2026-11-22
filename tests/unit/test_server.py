@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from tests import server
-from server import (MIME, allowed_file, browser_convert, hms, live_cmd, needs_convert, parse_range, plain_error, secs, stats_summary,
+from server import (MIME, allowed_file, browser_convert, hms, live_cmd, needs_convert, parse_range, pick_audio, plain_error, secs, stats_summary,
                     step, stream_error, watch_at, watch_cmd)
 from sources import torrserver
 
@@ -43,6 +43,17 @@ class StreamsForTheTV(unittest.TestCase):
 
     def test_the_picture_is_copied_when_only_the_sound_is_converted(self):
         self.assertIn("-c:v copy -c:a aac", " ".join(live_cmd({"offset": 0, "inputs": [("/a.mkv", "")], "convert": ["audio"]})))
+
+    def test_one_sound_track_is_singled_out_only_when_it_is_not_the_first(self):
+        info = {"audio": [{"codec": "ac3"}, {"codec": "dts"}]}
+        self.assertEqual(pick_audio(info, 1), (1, "dts"))
+        self.assertEqual(pick_audio(info, 0), (None, "ac3"))  # the first: the file can go as it is
+        self.assertEqual(pick_audio(info, None), (None, "ac3"))
+        self.assertEqual(pick_audio(info, 7), (None, "ac3"))  # no such track
+        self.assertEqual(pick_audio({"audio": []}, 1), (None, ""))
+        cmd = " ".join(live_cmd({"offset": 0, "inputs": [("/a.mkv", "")], "audio": 1, "convert": ["audio"]}))
+        self.assertIn("-map 0:v? -map 0:a:1? -c:v copy -c:a aac", cmd)
+        self.assertIn("-map 0:v? -map 0:a?", " ".join(live_cmd({"offset": 0, "inputs": [("/a.mkv", "")]})))
 
     def test_burned_in_subtitles_follow_a_seek_and_the_delay(self):
         cmd = " ".join(live_cmd({"offset": 369, "sub_delay": 1.5, "inputs": [("/a.mkv", "")], "subs": "/s.srt"}))

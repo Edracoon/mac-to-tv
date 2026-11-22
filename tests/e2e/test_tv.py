@@ -56,6 +56,9 @@ def setUpModule():
         if not made.returncode:
             h264 = movies / "h264.mp4"
             break
+    # two sound tracks, as on a movie with its dub: English first, French second
+    subprocess.run(clip[:11] + ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"] + clip[11:] + ["-map", "0:v", "-map", "1:a", "-map", "2:a", "-c:a", "aac",
+                   "-metadata:s:a:0", "language=eng", "-metadata:s:a:1", "language=fre", "-metadata:s:a:1", "title=VFF", str(movies / "two.mkv")], check=True)
     (movies / "lines.srt").write_text("".join(f"{n}\n00:00:{n * 2:02},000 --> 00:00:{n * 2 + 1:02},500\nLine {n}\n\n" for n in range(1, 14)))
 
     # the server: its files in the temporary folder, its launch check after 1 s instead of 12
@@ -220,6 +223,57 @@ class OnTheFakeTV(unittest.TestCase):
         self.assertIn(film["position"], range(8, 12))
         self.assertEqual(api("stats")[1]["plays"], {"movies": 1})
 
+    def test_the_sound_tracks_of_a_source_are_known_before_playing_it(self):
+        code, got = api("tracks", {"path": str(movies / "two.mkv")})
+        self.assertEqual((code, got["name"], got["duration"]), (200, "two.mkv", 30))
+        self.assertEqual([(t["n"], t["lang"], t["title"], t["codec"], t["channels"]) for t in got["audio"]], [(0, "eng", "", "aac", 2), (1, "fre", "VFF", "aac", 2)])
+        self.assertEqual(fake.calls, [])  # looking is not playing
+        self.assertEqual(api("tracks", {"path": "/etc/hosts"})[0], 400)
+
+    def test_another_sound_track_is_chosen_at_launch_then_changed_while_playing(self):
+        fake.duration = 30
+        # the second track: only a stream can leave the first one out
+        self.assertEqual(api("cast", {"path": str(movies / "two.mkv"), "audio": 1}), (200, {"title": "two"}))
+        self.assertTrue(fake.uri.endswith("/stream.ts"), fake.uri)
+        choice = status()["choice"]
+        self.assertEqual((choice["kind"], choice["audio"], [t["lang"] for t in choice["tracks"]]), ("cast", 1, ["eng", "fre"]))
+        self.assertIn("0:a:1?", server.live_cmd(server.tv_player.live()))
+        wait("the stream to play", lambda: secs(status()["RelTime"]) >= 2)
+
+        # back to the first track while it plays: the file goes as it is again, from the same point
+        at = secs(status()["RelTime"])
+        self.assertEqual(api("switch", {"audio": 0})[0], 200)
+        self.assertTrue(fake.uri.endswith("/two.mkv"), fake.uri)
+        self.assertIn("Seek", fake.calls)
+        st = status()
+        self.assertEqual(st["choice"]["audio"], 0)
+        self.assertIn(secs(st["RelTime"]), range(at, at + 4))
+
+        # and to the second again: a stream, started where the file was
+        self.assertEqual(api("switch", {"audio": 1})[0], 200)
+        self.assertTrue(fake.uri.endswith("/stream.ts"), fake.uri)
+        self.assertGreaterEqual(server.tv_player.live()["offset"], at)
+        self.assertEqual(api("switch", {"audio": "x"})[0], 400)
+
+    def test_nothing_to_change_when_nothing_plays(self):
+        self.assertEqual(api("switch", {"audio": 1})[0], 400)
+
+    def test_a_catalog_movie_keeps_its_sound_track_and_changes_subtitles_while_playing(self):
+        fake.duration = 30
+        play = {"url": f"{files}/two.mkv", "title": "Film", "film": {"id": "tt2"}, "audio": 1}
+        self.assertEqual(api("play", play), (200, {"title": "Film"}))
+        self.assertTrue(fake.uri.endswith("/stream.ts"), fake.uri)
+        self.assertEqual(api("progress")[1]["films"][0]["play"]["audio"], 1)  # remembered with the movie
+        self.assertEqual(status()["choice"]["subs"], "")
+        if can_burn_subtitles():
+            wait("the stream to play", lambda: secs(status()["RelTime"]) >= 2)
+            self.assertEqual(api("switch", {"subs": f"{files}/lines.srt"})[0], 200)
+            st = status()
+            self.assertEqual((st["choice"]["subs"], st["choice"]["audio"], st["subDelay"]), (f"{files}/lines.srt", 1, 0))
+            self.assertGreaterEqual(secs(st["RelTime"]), 2)
+            self.assertEqual(api("switch", {"subs": ""})[0], 200)
+            self.assertNotIn("subDelay", status())
+
     def test_playing_in_the_browser_sends_nothing_to_the_tv(self):
         if not h264:
             self.skipTest("this ffmpeg has no H.264 encoder to make the clip")
@@ -235,6 +289,11 @@ class OnTheFakeTV(unittest.TestCase):
             self.assertIn(b"ftyp", r.read(64))  # fragmented MP4
         self.assertEqual(api("watchjob")[1]["steps"], [["Checking the format", ""], ["Converting for the browser", "FLAC audio"]])
         self.assertEqual(api("unwatch", {"token": got["token"], "position": 3})[0], 200)
+        # two sound tracks: the first plays as the file comes when a browser can read it, the second needs a stream
+        code, got = api("watch", {"kind": "file", "path": str(movies / "two.mkv"), "audio": 1})
+        self.assertEqual((code, got["direct"], got["audio"], [t["lang"] for t in got["tracks"]]), (200, False, 1, ["eng", "fre"]))
+        self.assertIn("0:a:1?", server.watch_cmd(server.browser.current(), 0))
+        api("unwatch", {"token": got["token"]})
         self.assertIsNone(server.browser.current())
         self.assertEqual(fake.calls, [])
 

@@ -154,6 +154,18 @@ body[data-where=here] .tvonly{display:none}
 #alinks{margin-top:12px}
 #alink{color:var(--accent);font-size:14px}
 /* volume: a button; the vertical slider opens above it */
+#ftracks select{flex:1 1 240px;min-width:0}
+/* settings of the player: sound track and subtitles of what is playing */
+#setbox{position:relative}
+#setpop{position:absolute;bottom:44px;right:0;z-index:3;width:max-content;min-width:210px;max-width:min(320px,80vw);max-height:min(60vh,340px);overflow:auto;padding:8px;border-radius:14px;background:#000d;backdrop-filter:blur(6px);text-align:left}
+#setpop .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#bbb;margin:8px 8px 4px}
+#setpop .lbl:first-child{margin-top:2px}
+#setpop .tabs{position:sticky;top:-8px;z-index:1;display:flex;gap:4px;margin:-8px -8px 6px;padding:8px 8px 6px;background:#111;border-bottom:1px solid #fff2}
+#setpop .tabs button{flex:1;text-align:center;font-size:13px;color:#bbb}
+#setpop .tabs button.on{background:#fff;color:#000}
+#setpop button{display:block;width:100%;height:auto;text-align:left;font-size:14px;padding:7px 10px;border-radius:8px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#setpop button.on{background:#fff3;font-weight:600}
+#setpop small{display:block;color:#bbb;padding:4px 10px;font-size:12px}
 #volbox{position:relative}
 #volpop{position:absolute;bottom:44px;left:50%;transform:translateX(-50%);z-index:3;display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 4px 4px;border-radius:14px;background:#000d;backdrop-filter:blur(6px)}
 #vol{writing-mode:vertical-lr;direction:rtl;-webkit-appearance:slider-vertical;width:24px;height:clamp(64px,20vw,120px);margin:0;accent-color:#fff;cursor:pointer}
@@ -398,8 +410,12 @@ body.hasmini #toast{bottom:76px}
       <div id="feps"></div>
     </section>
     <section>
-      <h2>Subtitles</h2>
-      <select id="fsubs"><option value="">No subtitles</option></select>
+      <h2>Sound and subtitles</h2>
+      <div class="row" id="ftracks">
+        <select id="faudio" title="Sound track of the chosen source" disabled></select>
+        <select id="fsubs"><option value="">No subtitles</option></select>
+      </div>
+      <p class="muted" id="fownsubs" style="margin:10px 0 0" hidden></p>
       <p class="tvonly muted" id="fsubnote" style="margin:10px 0 0" hidden>With subtitles, the Mac burns them into the picture: every jump in the movie takes a few seconds.</p>
     </section>
     <section>
@@ -528,6 +544,10 @@ body.hasmini #toast{bottom:76px}
             <button data-key="mute" title="Mute"><svg class="ic"><use href="#i-mute"/></svg></button>
           </div>
         </div>
+        <div id="setbox" hidden>
+          <button id="setbtn" title="Sound and subtitles" aria-expanded="false"><svg class="ic"><use href="#i-settings"/></svg></button>
+          <div id="setpop" hidden></div>
+        </div>
         <button data-transport="stop" title="Stop playback"><svg class="ic"><use href="#i-stop"/></svg></button>
         <button id="fs" title="Full screen (f)"><svg class="ic"><use href="#i-full"/></svg></button>
       </div>
@@ -638,7 +658,7 @@ async function api(path, body) {
   const r = await fetch('/api/' + path, body === undefined ? {} :
     { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json();
-  if (!r.ok) throw new Error(j.error || r.statusText);
+  if (!r.ok) throw Object.assign(new Error(j.error || r.statusText), { status: r.status });
   return j;
 }
 // A launch can take a while (reading a link, finding torrent sources), and a stream can break after it was sent
@@ -763,6 +783,7 @@ async function refresh() {
     paintToTv();
     if (here) return;  // the player is showing the video played in this page, not the TV's
     state = tvState;
+    setChoice(s.choice ? { ...s.choice, film: (s.about || {}).film || '' } : null);
     if (!voling) { $('#vol').value = s.CurrentVolume; $('#volv').textContent = s.CurrentVolume; }
     active = ['PLAYING', 'PAUSED_PLAYBACK', 'TRANSITIONING'].includes(state);
     $('#player').classList.toggle('idle', !active);
@@ -787,6 +808,7 @@ async function refresh() {
     paint();
   } catch (e) {
     offline = true; $('#state').textContent = tvInfo ? 'Offline' : 'No TV'; $('#state').className = 'pill';
+    if (!here) setChoice(null);
     paintToTv();
     if (!here) { state = ''; $('#player').classList.add('idle'); }
   }
@@ -861,6 +883,68 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'f' && here) $('#fs').click();
   wake();
 });
+// ---- Settings of the player: the sound track and the subtitles of what is playing, on the TV or here.
+// choice: { kind: how it was launched, tracks, audio: rank of the track heard, subs: address of the subtitles or '', name: file
+// name, film: catalog id } — null when there is nothing to choose.
+let choice = null, subsOf = '', subsList = null, setTab = 'sound';
+function setChoice(c) {
+  const key = JSON.stringify(c);
+  if (key === setChoice.key) return;
+  setChoice.key = key; choice = c;
+  $('#setbox').hidden = !c || !(c.tracks.length > 1 || (c.kind === 'play' && c.film));
+  if ($('#setbox').hidden) $('#setpop').hidden = true;
+  else if (!$('#setpop').hidden) paintSettings();
+}
+async function paintSettings() {
+  const c = choice, pop = $('#setpop'), opt = (text, on, fn) => el('button', { className: on ? 'on' : '', textContent: text, onclick: fn });
+  if (!c) return;
+  const tracks = c.tracks.length > 1 ? c.tracks.map(a => opt(trackName(a), a.n === c.audio, () => a.n !== c.audio && switchTo({ audio: a.n }))) : [];
+  const lbl = text => el('div', { className: 'lbl', textContent: text });
+  if (!(c.kind === 'play' && c.film)) return pop.replaceChildren(lbl('Sound'), ...tracks);
+  // Sound and subtitles both: one tab each. stopPropagation: the tab is repainted away, and a click "outside" closes the menu.
+  const tab = (id, text) => el('button', { className: setTab === id ? 'on' : '', textContent: text, role: 'tab', ariaSelected: setTab === id, onclick: e => { e.stopPropagation(); setTab = id; paintSettings(); } });
+  const both = tracks.length > 0, subsTab = !both || setTab === 'subs';
+  const sound = both ? [el('div', { className: 'tabs', role: 'tablist' }, tab('sound', 'Sound'), tab('subs', 'Subtitles')), ...(subsTab ? [] : tracks)] : [];
+  const head = both ? '' : lbl('Subtitles');
+  if (subsOf !== c.film) {  // the files the add-ons have for this movie, asked once
+    subsOf = c.film; subsList = null;
+    pop.replaceChildren(...sound, ...(subsTab ? [head, el('small', { textContent: 'Looking for subtitles…' })] : []));
+    const type = c.film.includes(':') ? 'series' : 'movie';
+    const lists = await Promise.all(addons.filter(a => supports(a, 'subtitles', c.film, type)).map(a => jget(`${a.url}/subtitles/${type}/${c.film}.json`).then(r => r.subtitles || []).catch(() => [])));
+    if (subsOf !== c.film) return;
+    subsList = lists.flat().filter(s => s.url);
+    return paintSettings();  // afresh: the tab or the video may have changed meanwhile
+  }
+  if (!subsList || !subsTab) return pop.replaceChildren(...sound, ...(subsTab ? [head, el('small', { textContent: 'Looking for subtitles…' })] : []));
+  const rank = l => l === 'fre' ? 0 : l === 'eng' ? 1 : 2, now = (subsList.find(s => s.url === c.subs) || {}).lang;
+  const langs = [...new Set(subsList.map(s => s.lang))].sort((a, b) => rank(a) - rank(b) || String(a).localeCompare(b));
+  pop.replaceChildren(...sound, head, opt('None', !c.subs, () => c.subs && switchTo({ subs: '', subsAlt: [] })),
+    ...langs.map(lang => opt(LANGS[lang] || lang, lang === now, () => {
+      if (lang === now) return;
+      const files = subsList.filter(s => s.lang === lang).map(s => [likeness(s, c.name), s]).sort((a, b) => b[0] - a[0]).map(x => x[1].url);  // closest to this release first
+      switchTo({ subs: files[0], subsAlt: files.slice(1) });
+    })),
+    ...(c.subs && !now ? [el('small', { textContent: 'Playing with another subtitle file.' })] : []),
+    ...(langs.length ? [] : [el('small', { textContent: 'No subtitles found for this movie.' })]));
+}
+async function relaunchHere(change) {  // the video played here, launched again where it is
+  const [path, body] = lastLaunch, at = Math.floor(pos), delay = 'subs' in change ? 0 : here.subs ? here.delay : body.subDelay;
+  const ok = await watchHere(path, { ...body, ...change, start: at, subDelay: delay }, true);
+  if (ok && path !== 'play' && at > 0) hereSeek(at);  // a file or a link has no "start at"
+}
+// The video is launched again where it is, with the change: on the TV by the server, here by this page.
+async function switchTo(change) {
+  $('#setpop').hidden = true; $('#setbtn').setAttribute('aria-expanded', 'false');
+  if (here) return relaunchHere(change);
+  renderJob({ busy: true, title: $('#ptitle').textContent, steps: [['Starting', '']], error: '' });
+  const watch = setInterval(checkJob, 700);
+  try { await api('switch', change); } catch {}  // explained in the player, from the launch stages
+  clearInterval(watch);
+  await checkJob();
+  setTimeout(refresh, 400);
+}
+$('#setbtn').addEventListener('click', () => { $('#setpop').hidden = !$('#setpop').hidden; $('#setbtn').setAttribute('aria-expanded', !$('#setpop').hidden); if (!$('#setpop').hidden) paintSettings(); });
+document.addEventListener('click', e => { if (!e.target.closest('#setbox')) { $('#setpop').hidden = true; $('#setbtn').setAttribute('aria-expanded', 'false'); } });
 $('#volbtn').addEventListener('click', () => { $('#volpop').hidden = !$('#volpop').hidden; $('#volbtn').setAttribute('aria-expanded', !$('#volpop').hidden); });
 document.addEventListener('click', e => { if (!e.target.closest('#volbox')) { $('#volpop').hidden = true; $('#volbtn').setAttribute('aria-expanded', 'false'); } });
 $('#vol').addEventListener('input', e => { voling = true; $('#volv').textContent = e.target.value; if (here) { vid.volume = e.target.value / 100; vid.muted = false; } });
@@ -879,8 +963,8 @@ function setWhere(w) {
   document.querySelectorAll('.where button').forEach(b => b.classList.toggle('on', b.dataset.where === w));
 }
 setWhere(where);
-async function watchHere(path, body) {
-  stopHere();
+async function watchHere(path, body, stay = false) {
+  stopHere(true, stay);
   lastLaunch = [path, body, undefined, 'here'];
   jobApi = 'watchjob';
   if (document.body.dataset.view !== 'player') go(location.pathname + '#player');
@@ -905,6 +989,7 @@ function startHere(r) {
   vid.poster = r.poster || '';
   $('#ptitle').textContent = r.title;
   paintAbout({ title: r.title, about: r.about });
+  setChoice({ kind: lastLaunch[0], tracks: r.tracks || [], audio: r.audio || 0, subs: lastLaunch[1].subs || '', name: r.name || '', film: (r.about || {}).film || '' });
   $('#tinfo').hidden = true;
   $('#vol').value = $('#volv').textContent = Math.round(vid.volume * 100);
   active = true; state = 'TRANSITIONING'; buffered = 0;
@@ -969,7 +1054,18 @@ async function hereReport() {
     if (r.note && r.note !== lastNote) toast('Subtitles ' + r.note);
     lastNote = r.note || '';
     paintTorrent(r.torrent, pos, dur);
-  } catch {}
+  } catch (e) { if (e.status === 404) lostHere(h); }
+}
+// The server no longer knows the video played here. Either it was restarted: the video is picked up again where it
+// was. Or another browser started one (one at a time for all browsers): this one stops, rather than take it back.
+async function lostHere(h) {
+  if (here !== h || h.lost) return;
+  h.lost = true;
+  const other = await api('watchjob').catch(() => ({}));
+  if (here !== h) return;
+  if (other.watching || other.busy || !lastLaunch || lastLaunch[3] !== 'here') { stopHere(false); return toast('Stopped here: another browser started a video.'); }
+  toast('The server was restarted: picking the video up where it was.');
+  relaunchHere({});
 }
 setInterval(hereReport, 10000);
 vid.addEventListener('pause', hereReport);
@@ -979,13 +1075,14 @@ vid.addEventListener('error', async () => {
   await checkJob();
   if (!jobNow.error) renderJob({ busy: false, title: '', steps: [], error: 'This browser could not play the video.', detail: (vid.error && vid.error.message) || '' });
 });
-function stopHere(tell = true) {
+function stopHere(tell = true, stay = false) {  // stay: the same video comes back at once (another sound track): keep the full screen
   const h = here;
   if (!h) return;
+  setChoice(null);
   if (tell) api('unwatch', hereState(h)).catch(() => {});  // with the last position, for "resume"
   here = null; jobApi = 'job';
   paintToTv();
-  if (document.fullscreenElement) document.exitFullscreen();
+  if (document.fullscreenElement && !stay) document.exitFullscreen();
   vid.querySelectorAll('track').forEach(t => t.remove());
   vid.removeAttribute('src'); vid.load(); vid.hidden = true;
   $('#player').classList.remove('here', 'quiet', 'wait');
@@ -1016,7 +1113,7 @@ let quietTimer, wasQuiet = false;
 function wake() {
   $('#player').classList.remove('quiet');
   clearTimeout(quietTimer);
-  quietTimer = setTimeout(() => { if (here && !vid.paused && $('#volpop').hidden) $('#player').classList.add('quiet'); }, 3000);
+  quietTimer = setTimeout(() => { if (here && !vid.paused && $('#volpop').hidden && $('#setpop').hidden) $('#player').classList.add('quiet'); }, 3000);
 }
 $('#player').addEventListener('pointerdown', e => { wasQuiet = e.pointerType !== 'mouse' && $('#player').classList.contains('quiet'); }, true);
 ['pointermove', 'pointerdown', 'click'].forEach(e => $('#player').addEventListener(e, wake));
@@ -1118,7 +1215,10 @@ const loadChannels = () => api('channels').then(list => {
 // ---- Movie catalog: Stremio-format add-ons, queried directly by the page ----
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const jget = u => fetch(u).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
-const LANGS = { fre: 'Français', eng: 'English', spa: 'Español', ger: 'Deutsch', ita: 'Italiano', por: 'Português' };
+const LANGS = { fre: 'Français', fra: 'Français', eng: 'English', spa: 'Español', ger: 'Deutsch', deu: 'Deutsch', ita: 'Italiano', por: 'Português',
+  jpn: '日本語', kor: '한국어', chi: '中文', zho: '中文', rus: 'Русский', ara: 'العربية', hin: 'हिन्दी', dut: 'Nederlands', nld: 'Nederlands', tur: 'Türkçe', pol: 'Polski' };
+// A sound track as media_info() gives it → "English — Commentary · AC3 5.1"
+const trackName = a => `${LANGS[a.lang] || a.lang || 'Track ' + (a.n + 1)}${a.title && a.title !== LANGS[a.lang] ? ' — ' + a.title : ''} · ${[a.codec.toUpperCase(), { 1: 'mono', 2: 'stereo', 6: '5.1', 8: '7.1' }[a.channels]].filter(Boolean).join(' ')}`;
 let addons = [], cats = [], skip = 0, films = {};
 
 function supports(a, res, id, type = 'movie') {
@@ -1336,6 +1436,7 @@ async function showFilm(id, fromUrl = {}) {
   const blank = text => {
     $('#fstreams').replaceChildren(text);
     $('#fsubs').replaceChildren(el('option', { value: '', textContent: 'No subtitles' }));
+    $('#faudio').replaceChildren(el('option', { value: '', textContent: 'Sound: choose a source first' })); $('#faudio').disabled = true; $('#fownsubs').hidden = true;
     $('#fsubnote').hidden = true;
     $('#fgo').hidden = true; $('#fstart').disabled = true; $('#fpicked').textContent = '';
   };
@@ -1401,6 +1502,29 @@ async function showFilm(id, fromUrl = {}) {
     };
     $('#fgo').onclick = () => launch(resumeAt);
     $('#fstart').onclick = () => launch(0);
+    // The sound tracks of the chosen source. The server has to open it to know them (a torrent: a few seconds).
+    const loadAudio = async () => {
+      const src = chosen, sel = $('#faudio'), only = text => sel.replaceChildren(el('option', { value: src && src.audio !== undefined ? src.audio : '', textContent: text }));
+      sel.disabled = true; $('#fownsubs').hidden = true;
+      if (!src) return only('Sound: choose a source first');
+      only('Sound: reading the tracks of this source…');
+      try {
+        const t = await api('tracks', { infoHash: src.infoHash, fileIdx: src.fileIdx, filename: src.filename, url: src.url, sources: src.sources });
+        if (!still() || chosen !== src) return;
+        // the subtitles inside the file cannot be shown (the TV ignores them, and reading them means reading the whole movie)
+        const own = [...new Set(t.subs.map(x => LANGS[x.lang] || x.lang || 'unnamed'))];
+        $('#fownsubs').hidden = !own.length;
+        $('#fownsubs').textContent = `This file holds its own subtitles (${own.join(', ')}). They cannot be shown, but they serve to check the timing of the ones you pick above.`;
+        if (!t.audio.length) return only('Sound: as in the file');
+        sel.replaceChildren(...t.audio.map(a => el('option', { value: a.n, textContent: 'Sound: ' + trackName(a) })));
+        // the track of the last viewing, otherwise the language chosen last time, otherwise the first one
+        let lang = ''; try { lang = localStorage.audio || ''; } catch {}
+        const want = src.audio !== undefined && t.audio[src.audio] ? src.audio : Math.max(t.audio.findIndex(a => lang && a.lang === lang), 0);
+        sel.value = want; src.audio = want;
+        sel.disabled = t.audio.length < 2;
+        sel.onchange = () => { src.audio = +sel.value; try { localStorage.audio = t.audio[src.audio].lang; } catch {} sync(); };
+      } catch (e) { if (still() && chosen === src) only('Sound: could not be read before playing'); }
+    };
 
     // Sources arrive add-on by add-on; they are kept so that the list can be sorted again
     const items = [];
@@ -1419,7 +1543,7 @@ async function showFilm(id, fromUrl = {}) {
     $('#fsort').onchange = e => { try { localStorage.sort = e.target.value; } catch {} render(); };
     $('#fsubs').onchange = e => { if ($('#fsort').value === 'subs') render(); subId = e.target.selectedOptions[0].dataset.id || ''; $('#fsubnote').hidden = !e.target.value; try { localStorage.subs = e.target.value.startsWith('auto:') ? e.target.value : ''; } catch {} sync(); };
 
-    showPick(); sync();
+    showPick(); sync(); loadAudio();
 
     Promise.all(addons.filter(a => supports(a, 'subtitles', vid, type)).map(a => jget(`${a.url}/subtitles/${type}/${vid}.json`).then(r => r.subtitles || []).catch(() => [])))
       .then(lists => {
@@ -1461,7 +1585,7 @@ async function showFilm(id, fromUrl = {}) {
         b.onclick = () => {
           chosen = { ...src }; picked = label;
           items.forEach(it => it.button.classList.toggle('sel', it.button === b));
-          showPick(); sync();
+          showPick(); sync(); loadAudio();
         };
         return { button: b, src, text, ...sourceFacts(text) };
       }));

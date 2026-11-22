@@ -19,6 +19,8 @@ plays on the TV. No box to buy, no app to install on the TV, no account.
 - **Subtitles that fit.** Pick a language: the best matching file is chosen, and it is checked against the movie while
   you watch. If it is early, late, or made for another frame rate, it is put right by itself when the answer is
   clear. Two buttons do the rest.
+- **Original version or dub.** A movie that comes with several sound tracks lets you pick the language before
+  playing, and change it, like the subtitles, from the player while you watch.
 - **Pick up where you stopped**, on every movie and every episode, even after closing the page.
 - **YouTube without ads**, and many other video sites: search from the page, or paste a link.
 - **Your own files**: the videos of a folder on the Mac, one click away.

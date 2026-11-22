@@ -76,6 +76,25 @@ The page queries Stremio-format add-ons directly (open protocol: `manifest.json`
   The burn-in itself is exact (checked with a clock video, including after a seek): pausing and resuming shift nothing.
 - Series: seasons and episodes, with one resume position per episode. The next episode does not start by itself.
 
+### Sound tracks
+
+A movie file often holds several sound tracks (original version, dub, commentary). Sent as it is, all of them go to
+the TV, which plays the first; a browser plays the first too and offers no other.
+
+- **Before playing**: when a source is chosen on the movie page, the server opens it (`POST /api/tracks`, a few
+  seconds for a torrent) and the page lists its sound tracks with language, format and channels. The choice is kept
+  with the movie in `progress.json`, and the language chosen last is preselected on the next movie.
+- **While playing**: the settings button of the player lists the sound tracks and, for a catalog movie, "None" and
+  the subtitle languages the add-ons have. A change launches the video again where it is: on the TV by the server
+  (`POST /api/switch`), in the browser by the page.
+- **How**: the first track goes as before. Any other track goes through the live stream, with only that track in
+  it (`-map 0:a:N`), so seeking then restarts the stream, as with burned-in subtitles. The format check
+  (`TV_AUDIO`) is made on the track chosen.
+- A torrent opened only to read its tracks is added beside the one playing, and dropped at the next launch or stop.
+- Limits: no choice for a link (YouTube…) or a pasted torrent link; for a file of the Mac, in the player only.
+  The subtitles inside a file are listed for information but cannot be shown: the TV ignores them, and reading
+  them out means reading the whole movie. They serve as the reference of the timing check.
+
 ### Resume
 
 - As long as a catalog movie is playing, the server records its position every 10 s in `progress.json` (a single profile),

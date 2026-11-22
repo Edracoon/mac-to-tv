@@ -165,12 +165,13 @@ class TorrServer:
         except Exception:
             pass
 
-    def file(self, link, file_idx=None, filename=None):
+    def file(self, link, file_idx=None, filename=None, beside=None):
         """Adds the torrent and returns (local stream address, name, size) of the movie.
-        File choice: name given by the add-on, else position (Stremio fileIdx, 0-based), else largest video."""
+        File choice: name given by the add-on, else position (Stremio fileIdx, 0-based), else largest video.
+        beside: hashes to leave alone (to look into a torrent while another one plays); by default it replaces them all."""
         step("Finding torrent sources")
         h = self.call("add", link=link.strip(), save_to_db=False)["hash"]
-        self.only({h})  # one download at a time: it replaces the others, the TV's and the browser's alike
+        self.only({h} | set(beside or ()))  # one download at a time: it replaces the others, the TV's and the browser's alike
         for _ in range(60):  # the file list arrives once a source has answered
             info = self.call("get", hash=h)
             files = info.get("file_stats") or []
@@ -221,14 +222,15 @@ class TorrServer:
 torrserver = TorrServer()
 
 
-def add_on_source(a):
-    """A source returned by a Stremio add-on, torrent (infoHash) or direct link (url) → (address the Mac can read, name, size)."""
+def add_on_source(a, beside=None):
+    """A source returned by a Stremio add-on, torrent (infoHash) or direct link (url) → (address the Mac can read, name, size).
+    beside: see TorrServer.file()."""
     if a.get("infoHash"):
         if not re.fullmatch(r"[0-9a-fA-F]{40}", a["infoHash"]):
             raise ValueError("invalid torrent identifier")
         trackers = [s.split(":", 1)[1] for s in a.get("sources") or [] if isinstance(s, str) and s.startswith("tracker:")]
         link = f"magnet:?xt=urn:btih:{a['infoHash']}" + "".join("&tr=" + quote(t, safe="") for t in trackers)
-        return torrserver.file(link, a.get("fileIdx"), a.get("filename"))
+        return torrserver.file(link, a.get("fileIdx"), a.get("filename"), beside)
     if re.match(r"https?://", a.get("url") or ""):
         return a["url"], Path(urlparse(a["url"]).path).name or "film.mp4", None
     raise ValueError("this source is neither a torrent nor a direct link")

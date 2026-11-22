@@ -39,20 +39,37 @@ def write_srt(cues):
     return "\n".join(f"{i}\n{stamp(a)} --> {stamp(b)}\n{x}\n" for i, (a, b, x) in enumerate(cues, 1))
 
 
-def probe(url):
-    """(duration in s, index of the first text subtitle track or None, video codec, audio codec) — "" when unknown."""
+def media_info(url):
+    """What a video file holds: {"duration": seconds, "video": codec, "audio": [tracks], "subs": [tracks]}.
+    A track: "n" (its rank among the tracks of its kind, from 0), "codec", "lang" and "title" as the file gives them
+    ("" when it does not), plus "channels" for sound and "text" for subtitles (False: pictures, as on a Blu-ray).
+    Nothing readable: duration 0, video "", empty lists."""
     try:
-        r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type,codec_name", "-of", "json", url],
+        r = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
+                            "format=duration:stream=codec_type,codec_name,channels:stream_tags=language,title", "-of", "json", url],
                            capture_output=True, text=True, timeout=90)
         d = json.loads(r.stdout or "{}")
     except (subprocess.TimeoutExpired, ValueError):
         d = {}
-    streams = d.get("streams", [])
-    tracks = [st.get("codec_name") for st in streams if st.get("codec_type") == "subtitle"]
-    first = lambda kind: next((st.get("codec_name") or "" for st in streams
-                               if st.get("codec_type") == kind and st.get("codec_name") not in ("mjpeg", "png")), "")  # skip cover art
-    return (int(float(d.get("format", {}).get("duration") or 0)), next((i for i, c in enumerate(tracks) if c in TEXT_SUBS), None),
-            first("video"), first("audio"))
+    out = {"duration": int(float(d.get("format", {}).get("duration") or 0)), "video": "", "audio": [], "subs": []}
+    for st in d.get("streams", []):
+        kind, codec, tags = st.get("codec_type"), st.get("codec_name") or "", {k.lower(): v for k, v in (st.get("tags") or {}).items()}
+        track = {"codec": codec, "lang": str(tags.get("language") or "")[:20], "title": str(tags.get("title") or "")[:80]}
+        if kind == "video" and codec not in ("mjpeg", "png") and not out["video"]:  # skip cover art
+            out["video"] = codec
+        elif kind == "audio":
+            out["audio"].append({"n": len(out["audio"]), **track, "channels": st.get("channels") or 0})
+        elif kind == "subtitle":
+            out["subs"].append({"n": len(out["subs"]), **track, "text": codec in TEXT_SUBS})
+    return out
+
+
+def probe(url, info=None):
+    """(duration in s, index of the first text subtitle track or None, video codec, codec of the first sound track) —
+    "" when unknown. info: what media_info() already said of this file."""
+    info = info or media_info(url)
+    return (info["duration"], next((t["n"] for t in info["subs"] if t["text"]), None), info["video"],
+            info["audio"][0]["codec"] if info["audio"] else "")
 
 
 def ref_window(url, track, start, length=120, patience=90, alive=lambda: True):
