@@ -668,6 +668,24 @@ const icon = name => { const s = document.createElementNS('http://www.w3.org/200
   s.setAttribute('class', 'ic'); u.setAttribute('href', '#i-' + name); s.append(u); return s; };
 let lastLaunch = null;
 let jobNow = { busy: false, error: '' };
+// ---- The address of the player says what it plays, with the names the movie page uses: ?film=…&source=…&file=…
+// &subs=…&audio=… for a movie, ?path=… for a file of the Mac, ?link=… for a link, and on=here when this page plays it.
+// It follows a change of sound track or subtitles, empties when the video stops, and a reload reads it back (see
+// "A reload of the player's address", at the end).
+let playerQs = location.hash === '#player' ? location.search.slice(1) : '';
+const playerUrl = () => location.pathname + (playerQs ? '?' + playerQs : '') + '#player';
+function setPlayerQs(q) {
+  playerQs = q.toString();
+  try { sessionStorage.playing = playerQs; } catch {}  // what this very tab launched: only that is launched again by a reload
+  if (document.body.dataset.view === 'player') history.replaceState(null, '', playerUrl());
+}
+function toPlayer(path, body, on) {  // a launch is followed in the player
+  const q = path === 'play' ? new URLSearchParams(document.body.dataset.view === 'film' ? location.search : playerQs)
+    : new URLSearchParams(path === 'cast' ? { path: body.path } : { link: body.url, ...(body.mode ? { mode: body.mode } : {}) });
+  if (on === 'here') q.set('on', 'here'); else q.delete('on');
+  setPlayerQs(q);
+  if (document.body.dataset.view !== 'player') go(playerUrl());
+}
 function renderJob(j) {
   jobNow = j;
   updateMini();
@@ -705,7 +723,7 @@ async function act(path, body, msg, on = where) {
   if (isLaunch) {
     stopHere();  // one player at a time in this page
     lastLaunch = [path, body, msg, 'tv'];
-    if (document.body.dataset.view !== 'player') go(location.pathname + '#player');  // a launch is followed in the player
+    toPlayer(path, body, 'tv');
     renderJob({ busy: true, title: '', steps: [['Starting', '']], error: '' });
     scrollTo({ top: 0, behavior: 'smooth' });
     watch = setInterval(checkJob, 700);
@@ -785,7 +803,9 @@ async function refresh() {
     state = tvState;
     setChoice(s.choice ? { ...s.choice, film: (s.about || {}).film || '' } : null);
     if (!voling) { $('#vol').value = s.CurrentVolume; $('#volv').textContent = s.CurrentVolume; }
+    const was = active;
     active = ['PLAYING', 'PAUSED_PLAYBACK', 'TRANSITIONING'].includes(state);
+    if (was && ['STOPPED', 'NO_MEDIA_PRESENT'].includes(state) && !jobNow.busy) setPlayerQs('');
     $('#player').classList.toggle('idle', !active);
     $('#ptitle').textContent = s.title || 'Now playing';
     paintAbout(active ? s : null);
@@ -859,14 +879,14 @@ const jump = d => seekTo(pos + d);
 $('#pp').addEventListener('click', toggle);
 $('#big').addEventListener('click', toggle);
 $('#mpp').addEventListener('click', toggle);
-$('#mopen').addEventListener('click', () => go(location.pathname + '#player'));
+$('#mopen').addEventListener('click', () => go(playerUrl()));
 
 document.addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.dataset.where) setWhere(b.dataset.where);
   else if (here && b.dataset.key === 'mute' && b.closest('#player')) vid.muted = !vid.muted;
-  else if (here && b.dataset.transport === 'stop') stopHere();
+  else if (here && b.dataset.transport === 'stop') { stopHere(); setPlayerQs(''); }
   else if (b.dataset.key) act('key', { event: b.dataset.key });
   else if (b.dataset.transport) act('transport', { action: b.dataset.transport });
   else if (b.dataset.seek) jump(+b.dataset.seek);
@@ -935,6 +955,10 @@ async function relaunchHere(change) {  // the video played here, launched again 
 // The video is launched again where it is, with the change: on the TV by the server, here by this page.
 async function switchTo(change) {
   $('#setpop').hidden = true; $('#setbtn').setAttribute('aria-expanded', 'false');
+  const q = new URLSearchParams(playerQs), sub = change.subs && (subsList || []).find(s => s.url === change.subs);
+  if ('audio' in change) q.set('audio', change.audio);
+  if ('subs' in change) sub && sub.id ? q.set('subs', sub.id) : q.delete('subs');
+  setPlayerQs(q);
   if (here) return relaunchHere(change);
   renderJob({ busy: true, title: $('#ptitle').textContent, steps: [['Starting', '']], error: '' });
   const watch = setInterval(checkJob, 700);
@@ -967,7 +991,7 @@ async function watchHere(path, body, stay = false) {
   stopHere(true, stay);
   lastLaunch = [path, body, undefined, 'here'];
   jobApi = 'watchjob';
-  if (document.body.dataset.view !== 'player') go(location.pathname + '#player');
+  toPlayer(path, body, 'here');
   renderJob({ busy: true, title: '', steps: [['Starting', '']], error: '' });
   scrollTo({ top: 0, behavior: 'smooth' });
   const poll = setInterval(checkJob, 700);
@@ -1409,7 +1433,7 @@ async function loadProgress() {
 }
 
 // ---- Movie page: choose the subtitles and the source, then play. Its URL remembers the choices:
-// ?film=tt…&source=<torrent>&file=<n>&subs=<id>
+// ?film=tt…&source=<torrent>&file=<n>&subs=<id>&audio=<n>
 function setUrl(params) {
   const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''));
   history.replaceState(null, '', location.pathname + (q.size ? '?' + q : ''));
@@ -1469,9 +1493,10 @@ async function showFilm(id, fromUrl = {}) {
     // Source selected on arrival: the one from the last viewing, otherwise the one from the URL (a torrent can be restarted from its identifier alone)
     let chosen = fromUrl.source ? { ...(saved && String(saved.play.infoHash || '').toLowerCase() === fromUrl.source.toLowerCase() ? saved.play : {}), infoHash: fromUrl.source, fileIdx: fromUrl.file === undefined ? undefined : +fromUrl.file }
       : saved ? { ...saved.play } : null;
+    if (chosen && fromUrl.audio != null) chosen.audio = +fromUrl.audio;
     let picked = chosen ? 'Last used source' : '';
     let subId = fromUrl.subs || '', subsLoaded = false;
-    const sync = () => { if (still()) setUrl({ film: id, type: ep && 'series', ep: ep && `${ep.s}:${ep.e}`, source: chosen && chosen.infoHash, file: chosen && chosen.fileIdx, subs: subId }); };
+    const sync = () => { if (still()) setUrl({ film: id, type: ep && 'series', ep: ep && `${ep.s}:${ep.e}`, source: chosen && chosen.infoHash, file: chosen && chosen.fileIdx, subs: subId, audio: chosen && chosen.audio }); };
     let allSubs = [];
     // Subtitles to send: { subs: preferred file, alts: other files in the same language, from most to least similar }
     const pickSubs = file => {
@@ -1491,14 +1516,14 @@ async function showFilm(id, fromUrl = {}) {
       $('#fgo').disabled = $('#fstart').disabled = !chosen;
       $('#fpicked').textContent = (tag && tag + ' · ') + (chosen ? picked : 'Choose a source below, then play.');
     };
-    const launch = start => {
+    const launch = (start, on) => {
       if (!chosen) return;
       const source = chosen, { subs, alts } = pickSubs(source.filename);
       sync();  // "back" from the player returns to this page with the same choices
       const title = ep ? `${meta.name} — ${tag}${ep.name ? ' · ' + ep.name : ''}` : meta.name;
       act('play', { ...source, title, poster: meta.background || meta.poster, subs: subs || undefined, subsAlt: alts, subDelay: subs && subs === source.subs ? source.subDelay : 0,
         about: { description: (ep && ep.text) || meta.description, info: [tag, $('#finfo').textContent].filter(Boolean).join(' · '), credits: $('#fcast').textContent, poster: meta.poster },
-        film: { id: vid, poster: meta.poster, ...(ep ? { series: id, show: meta.name, season: ep.s, episode: ep.e } : {}) }, start });
+        film: { id: vid, poster: meta.poster, ...(ep ? { series: id, show: meta.name, season: ep.s, episode: ep.e } : {}) }, start }, undefined, on);
     };
     $('#fgo').onclick = () => launch(resumeAt);
     $('#fstart').onclick = () => launch(0);
@@ -1544,6 +1569,9 @@ async function showFilm(id, fromUrl = {}) {
     $('#fsubs').onchange = e => { if ($('#fsort').value === 'subs') render(); subId = e.target.selectedOptions[0].dataset.id || ''; $('#fsubnote').hidden = !e.target.value; try { localStorage.subs = e.target.value.startsWith('auto:') ? e.target.value : ''; } catch {} sync(); };
 
     showPick(); sync(); loadAudio();
+    // A reload of the player while this page was playing this movie: it is launched again where it was left.
+    // ponytail: with the subtitles of the last viewing, not those of the address if they differ; wait for the subtitle list if that matters
+    if (fromUrl.resume && chosen) launch(resumeAt, 'here');
 
     Promise.all(addons.filter(a => supports(a, 'subtitles', vid, type)).map(a => jget(`${a.url}/subtitles/${type}/${vid}.json`).then(r => r.subtitles || []).catch(() => [])))
       .then(lists => {
@@ -1683,20 +1711,23 @@ document.addEventListener('click', e => {
 const VIEWS = ['home', 'movies', 'series', 'youtube', 'files', 'settings', 'player'];
 function route() {
   const q = new URLSearchParams(location.search), film = q.get('film'), h = location.hash.slice(1);
-  const view = film ? 'film' : VIEWS.includes(h) ? h : 'home', changed = document.body.dataset.view !== view;
+  const view = h === 'player' ? 'player' : film ? 'film' : VIEWS.includes(h) ? h : 'home', changed = document.body.dataset.view !== view;
   const series = q.get('type') === 'series';
   document.querySelectorAll('.view').forEach(v => { v.hidden = v.id !== 'v-' + (view === 'series' ? 'movies' : view); });  // series: the catalog view, other kind
   document.querySelectorAll('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.view === (view === 'film' ? (series ? 'series' : 'movies') : view)));
   document.body.dataset.view = view;
+  if (view === 'player' && location.search.slice(1) !== playerQs) history.replaceState(null, '', playerUrl());  // an old step of the history: the player shows what plays now
   if (view === 'movies' || view === 'series') setType(view === 'series' ? 'series' : 'movie');
   if (view !== 'film') curFilm = null;
-  else if (film !== curFilm) showFilm(film, { type: q.get('type'), ep: q.get('ep'), after: q.get('after'), source: q.get('source'), file: q.get('file') ?? undefined, subs: q.get('subs') });
+  else if (film !== curFilm) showFilm(film, { type: q.get('type'), ep: q.get('ep'), after: q.get('after'), source: q.get('source'), file: q.get('file') ?? undefined, subs: q.get('subs'), audio: q.get('audio') ?? undefined, resume: resumeHere });
+  resumeHere = false;
   if (view === 'home') loadHome();
   if (view === 'youtube') loadHistory();
   if (changed || view === 'film') scrollTo(0, 0);
   updateMini();
 }
 function go(url) { history.pushState(null, '', url); route(); }
+let resumeHere = false;
 addEventListener('popstate', route);
 $('#tabs').addEventListener('click', e => {
   const a = e.target.closest('a');
@@ -1724,6 +1755,22 @@ $('#qrdlg').addEventListener('click', e => { if (e.target === e.currentTarget) e
 if (location.hash === '#qr') $('#qrfab').click();
 const ready = Promise.all([loadAddons(), loadProgress()]).catch(e => toast('Error: ' + e.message));
 route();
+// ---- A reload of the player's address. The TV plays on by itself and the server says what: nothing to do. A video
+// this tab was playing here is launched again. Anything else no longer plays: the address goes back to where it is
+// chosen, with the same choices, and one press plays it (a link received from someone must not start anything).
+(async () => {
+  if (document.body.dataset.view !== 'player' || !playerQs) return;
+  const q = new URLSearchParams(playerQs), audio = q.get('audio') === null ? {} : { audio: +q.get('audio') };
+  let mine = false; try { mine = q.get('on') === 'here' && sessionStorage.playing === playerQs; } catch {}
+  await Promise.all([refresh(), checkJob(), ready]);
+  if (active || here || jobNow.busy) return;
+  const to = url => { playerQs = ''; history.replaceState(null, '', location.pathname + url); route(); };
+  q.delete('on');
+  if (q.get('film')) { resumeHere = mine; to('?' + q); }
+  else if (q.get('path')) { to(mine ? '#player' : '#files'); if (mine) watchHere('cast', { path: q.get('path'), ...audio }); }
+  else if (q.get('link')) { $('#link').value = q.get('link'); to(mine ? '#player' : '#youtube'); if (mine) watchHere('castlink', { url: q.get('link'), mode: q.get('mode') || 'stream', ...audio }); }
+  else to('#player');
+})();
 </script>
 </body>
 </html>

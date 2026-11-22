@@ -107,8 +107,15 @@ the TV, which plays the first; a browser plays the first too and offers no other
   with the chosen source and subtitles. It works with the page closed.
 - The page shows a "Continue or rewatch" row and, in the detail page, "Resume at xx:xx" / "Start over".
   A movie watched past 95% is marked as finished.
-- The page address keeps the choice: `/?film=tt…&source=<torrent identifier>&file=<no.>&subs=<id>`.
+- The page address keeps the choice: `/?film=tt…&source=<torrent identifier>&file=<no.>&subs=<id>&audio=<no.>`.
   Reopening this link reopens the detail page with the source and subtitles preselected; nothing starts without a click.
+- **The player's address says what it plays**: the same parameters with `#player` for a movie, `?path=…#player` for a
+  file of the Mac, `?link=…#player` for a link, and `on=here` when the page itself plays it. It follows a change of
+  sound track or subtitles and empties when the video stops. On a reload: the TV plays on and the page shows it; a
+  video the same tab was playing here is launched again where it was left; otherwise the address goes back to the
+  movie page (or the link field) with the same choices, and nothing starts without a press — a link received from
+  someone must not start a video. Limits: a source that is a direct link, not a torrent, is not in the address (the
+  last used source is taken); the relaunch here uses the subtitles of the last viewing.
 - Starting from scratch: delete `progress.json` (server stopped).
 
 ## How each source is played
