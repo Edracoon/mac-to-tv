@@ -918,34 +918,50 @@ looked_at = {}  # source → what it holds, for the page to offer its sound trac
 looking = set()  # torrents being opened for that right now: one must not drop the other (two clicks in a row, two pages)
 
 
+def read_source(a):
+    """Opens a source and reads what it holds (the slow part of source_tracks: a torrent takes seconds to a minute)."""
+    mine.job = Launches()  # its stages ("Finding torrent sources") are nobody's launch
+    mine.id = mine.job.id
+    try:
+        if a.get("path"):
+            p = allowed_file(a["path"], MIME)
+            url, name = str(p), p.name
+            info = media_info(url)
+        else:
+            h = str(a.get("infoHash") or "").lower()
+            looking.add(h)
+            try:
+                url, name, _ = add_on_source(a, beside={torrent_hash(tv_player.current()), torrent_hash(browser.current())} | looking)
+                info = media_info(url)
+            finally:
+                looking.discard(h)
+    finally:
+        del mine.job, mine.id
+    if not info["video"] and not info["audio"]:
+        raise ValueError("this source could not be read")
+    return {"name": name, "duration": info["duration"], "audio": info["audio"], "subs": info["subs"]}
+
+
 def source_tracks(a):
     """What a source holds, before it is played: {"name", "duration", "audio": [tracks], "subs": [tracks]} (see
     media_info). a: a source returned by a Stremio add-on, or {"path": a file of the Mac}.
-    For a torrent, it has to be opened: it is added beside what is playing, and dropped with the next launch or stop."""
+    For a torrent, it has to be opened: it is added beside what is playing, and dropped with the next launch or stop.
+    What a torrent holds never changes, so the answer is kept on disk: the second time it comes at once, and the
+    torrent is still opened, in the background, for Play to find it ready."""
     key = json.dumps([a.get(k) for k in ("infoHash", "fileIdx", "filename", "url", "path")])
     if key not in looked_at:
-        mine.job = Launches()  # its stages ("Finding torrent sources") are nobody's launch
-        mine.id = mine.job.id
-        try:
-            if a.get("path"):
-                p = allowed_file(a["path"], MIME)
-                url, name = str(p), p.name
-                info = media_info(url)
-            else:
-                h = str(a.get("infoHash") or "").lower()
-                looking.add(h)
-                try:
-                    url, name, _ = add_on_source(a, beside={torrent_hash(tv_player.current()), torrent_hash(browser.current())} | looking)
-                    info = media_info(url)
-                finally:
-                    looking.discard(h)
-        finally:
-            del mine.job, mine.id
-        if not info["video"] and not info["audio"]:
-            raise ValueError("this source could not be read")
+        memo = CACHE / "tracks" / (hashlib.sha1(key.encode()).hexdigest() + ".json") if a.get("infoHash") else None
+        if memo and memo.exists():
+            found = json.loads(memo.read_text())
+            threading.Thread(target=read_source, args=(a,), daemon=True).start()
+        else:
+            found = read_source(a)
+            if memo:
+                memo.parent.mkdir(parents=True, exist_ok=True)
+                memo.write_text(json.dumps(found))
         if len(looked_at) > 200:
             looked_at.clear()
-        looked_at[key] = {"name": name, "duration": info["duration"], "audio": info["audio"], "subs": info["subs"]}
+        looked_at[key] = found
     return looked_at[key]
 
 

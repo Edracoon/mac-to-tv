@@ -91,6 +91,9 @@ the TV, which plays the first; a browser plays the first too and offers no other
   it (`-map 0:a:N`), so seeking then restarts the stream, as with burned-in subtitles. The format check
   (`TV_AUDIO`) is made on the track chosen.
 - A torrent opened only to read its tracks is added beside the one playing, and dropped at the next launch or stop.
+- What a torrent holds never changes, so the answer is kept in `cache/tracks/`: opening it the first time takes
+  seconds to a minute (the wait is for peers), any later time the list comes at once, and the torrent is still opened
+  in the background so that Play finds it ready.
 - Limits: no choice for a link (YouTube…) or a pasted torrent link; for a file of the Mac, in the player only.
   The subtitles inside a file are listed for information but cannot be shown: the TV ignores them, and reading
   them out means reading the whole movie. They serve as the reference of the timing check.

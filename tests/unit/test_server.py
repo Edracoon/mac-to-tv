@@ -178,3 +178,22 @@ class KeptOnDisk(unittest.TestCase):
             st.count({"film": "tt1"}, "Film"); st.count({"film": "tt1"}, "Film"); st.count(Path("/a.mkv"), "a")
             self.assertEqual((st.data["seconds"], st.data["plays"]), ({"movies": 20, "other": 10}, {"movies": 1, "other": 1}))
             self.assertEqual(json.loads((Path(d) / "s.json").read_text()), st.data)
+
+
+class SoundTracksOfASource(unittest.TestCase):
+    def test_a_torrent_is_read_once_then_answered_from_disk(self):
+        found = {"name": "m.mkv", "duration": 60, "audio": [{"n": 0}], "subs": []}
+        a, reads = {"infoHash": "ab" * 20}, []
+        keep = server.CACHE, server.read_source
+        server.CACHE, server.read_source = Path(tempfile.mkdtemp()), lambda a: reads.append(a) or found
+        try:
+            self.assertEqual(server.source_tracks(a), found)
+            server.looked_at.clear()  # as after a restart
+            self.assertEqual(server.source_tracks(a), found)
+            self.assertEqual(len(list((server.CACHE / "tracks").iterdir())), 1)
+            time.sleep(0.1)
+            self.assertEqual(len(reads), 2)  # the second one in the background, to open the torrent for Play
+        finally:
+            server.CACHE, server.read_source = keep
+            server.looked_at.clear()
+
