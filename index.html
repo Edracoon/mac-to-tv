@@ -12,7 +12,7 @@
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 -apple-system,system-ui,sans-serif}
 main{max-width:1180px;margin:0 auto;padding:20px 16px 96px}
-/* ---- Navigation: one view at a time (home, movies, movie page, YouTube, files, settings, player) ---- */
+/* ---- Navigation: one view at a time (home, movies, movie page, YouTube, settings, player) ---- */
 #nav{position:sticky;top:0;z-index:4;display:flex;align-items:center;gap:10px;padding:10px 16px;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
 #tabs{display:flex;gap:4px;overflow-x:auto;flex:1;min-width:0;scrollbar-width:none}
 #tabs a{padding:7px 12px;border-radius:8px;color:var(--muted);text-decoration:none;font-weight:600;font-size:14px;white-space:nowrap}
@@ -301,7 +301,6 @@ body.hasmini #toast{bottom:76px}
   <symbol id="i-movie" viewBox="0 0 24 24"><path d="m18 4 2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V4h-4z"/></symbol>
   <symbol id="i-series" viewBox="0 0 24 24"><path d="M21 6h-7.59l3.3-3.29L16 2l-4 4-4-4-.71.71L10.59 6H3a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zm0 13H3V8h18v11z"/></symbol>
   <symbol id="i-video" viewBox="0 0 24 24"><path d="M21 3H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5v2h8v-2h5a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 14H3V5h18v12zM10 8v6l5-3-5-3z"/></symbol>
-  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></symbol>
   <symbol id="i-settings" viewBox="0 0 24 24"><path d="M19.14 12.94a7.07 7.07 0 0 0 0-1.88l2.03-1.58a.5.5 0 0 0 .12-.61l-1.92-3.32a.5.5 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.48-.41h-3.84a.5.5 0 0 0-.47.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.59.22L2.74 8.87a.5.5 0 0 0 .12.61l2.03 1.58a7.07 7.07 0 0 0 0 1.88l-2.03 1.58a.5.5 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.5.5 0 0 0-.12-.61l-2.01-1.58zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></symbol>
 </defs></svg>
@@ -311,7 +310,6 @@ body.hasmini #toast{bottom:76px}
     <a href="#movies" data-view="movies">Movies</a>
     <a href="#series" data-view="series">Series</a>
     <a href="#youtube" data-view="youtube">YouTube</a>
-    <a href="#files" data-view="files">Files</a>
     <a href="#settings" data-view="settings">Settings</a>
   </div>
   <span id="state" class="pill">…</span>
@@ -323,7 +321,6 @@ body.hasmini #toast{bottom:76px}
       <button class="tile" data-go="movies" style="--t:#e5484d"><i><svg class="ic"><use href="#i-movie"/></svg></i><span><b>Movies</b><small>Catalog, sources, subtitles</small></span></button>
       <button class="tile" data-go="series" style="--t:#8e6fe0"><i><svg class="ic"><use href="#i-series"/></svg></i><span><b>Series</b><small>Seasons and episodes</small></span></button>
       <button class="tile" data-go="youtube" style="--t:#e8a317"><i><svg class="ic"><use href="#i-video"/></svg></i><span><b>YouTube</b><small>Search, or paste any link</small></span></button>
-      <button class="tile" data-go="files" style="--t:#3e8fe0"><i><svg class="ic"><use href="#i-folder"/></svg></i><span><b>Files</b><small>Videos on this Mac</small></span></button>
       <button class="tile" data-go="settings" style="--t:#2e9d5b"><i><svg class="ic"><use href="#i-settings"/></svg></i><span><b>Settings</b><small>TV, add-ons, other devices</small></span></button>
     </div>
     <section>
@@ -465,17 +462,6 @@ body.hasmini #toast{bottom:76px}
     </section>
   </div>
 
-  <div class="view" id="v-files" hidden>
-    <section>
-      <h2>Files on this Mac</h2>
-      <div class="row">
-        <input id="filter" type="text" placeholder="Filter…">
-        <span id="dir" class="muted"></span>
-        <span class="where" role="group" aria-label="Where to play"><button type="button" data-where="tv">On the TV</button><button type="button" data-where="here">Here</button></span>
-      </div>
-      <ul id="files"><li><span class="muted">Loading…</span></li></ul>
-    </section>
-  </div>
 
   <div class="view" id="v-settings" hidden>
     <section>
@@ -512,7 +498,7 @@ body.hasmini #toast{bottom:76px}
   <div id="player" class="idle">
     <video id="vid" playsinline hidden></video>
     <div id="ptitle"></div>
-    <div id="idle">Nothing playing.<br>Pick a movie, a video or a file.</div>
+    <div id="idle">Nothing playing.<br>Pick a movie or a video.</div>
     <div id="pload" class="over" hidden>
       <div class="spin"></div>
       <div id="pltitle"></div>
@@ -663,13 +649,13 @@ async function api(path, body) {
 }
 // A launch can take a while (reading a link, finding torrent sources), and a stream can break after it was sent
 // (the site refuses, the torrent stalls, the TV cannot decode it). Both are shown in the player, not in pop-ups.
-const LAUNCHES = ['cast', 'castlink', 'play'];
+const LAUNCHES = ['castlink', 'play'];
 const icon = name => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use');
   s.setAttribute('class', 'ic'); u.setAttribute('href', '#i-' + name); s.append(u); return s; };
 let lastLaunch = null;
 let jobNow = { busy: false, error: '' };
 // ---- The address of the player says what it plays, with the names the movie page uses: ?film=…&source=…&file=…
-// &subs=…&audio=… for a movie, ?path=… for a file of the Mac, ?link=… for a link, and on=here when this page plays it.
+// &subs=…&audio=… for a movie, ?link=… for a link, and on=here when this page plays it.
 // It follows a change of sound track or subtitles, empties when the video stops, and a reload reads it back (see
 // "A reload of the player's address", at the end).
 let playerQs = location.hash === '#player' ? location.search.slice(1) : '';
@@ -681,7 +667,7 @@ function setPlayerQs(q) {
 }
 function toPlayer(path, body, on) {  // a launch is followed in the player
   const q = path === 'play' ? new URLSearchParams(document.body.dataset.view === 'film' ? location.search : playerQs)
-    : new URLSearchParams(path === 'cast' ? { path: body.path } : { link: body.url, ...(body.mode ? { mode: body.mode } : {}) });
+    : new URLSearchParams({ link: body.url, ...(body.mode ? { mode: body.mode } : {}) });
   if (on === 'here') q.set('on', 'here'); else q.delete('on');
   setPlayerQs(q);
   if (document.body.dataset.view !== 'player') go(playerUrl());
@@ -892,7 +878,6 @@ document.addEventListener('click', e => {
   else if (b.dataset.seek) jump(+b.dataset.seek);
   else if (b.dataset.sub) nudgeSubs(+b.dataset.sub);
   else if (b.dataset.app) act('app', { name: 'YouTube', action: b.dataset.app }, `YouTube app: ${b.dataset.app === 'stop' ? 'closed' : 'launched'}`);
-  else if (b.dataset.cast) act('cast', { path: b.dataset.cast }, 'Sent to the TV');
   else if (b.id === 'fs') document.fullscreenElement ? document.exitFullscreen() : $('#player').requestFullscreen().catch(() => toast('Full screen is not available here'));
 });
 document.addEventListener('keydown', e => {
@@ -950,7 +935,7 @@ async function paintSettings() {
 async function relaunchHere(change) {  // the video played here, launched again where it is
   const [path, body] = lastLaunch, at = Math.floor(pos), delay = 'subs' in change ? 0 : here.subs ? here.delay : body.subDelay;
   const ok = await watchHere(path, { ...body, ...change, start: at, subDelay: delay }, true);
-  if (ok && path !== 'play' && at > 0) hereSeek(at);  // a file or a link has no "start at"
+  if (ok && path !== 'play' && at > 0) hereSeek(at);  // a link has no "start at"
 }
 // The video is launched again where it is, with the change: on the TV by the server, here by this page.
 async function switchTo(change) {
@@ -996,7 +981,7 @@ async function watchHere(path, body, stay = false) {
   scrollTo({ top: 0, behavior: 'smooth' });
   const poll = setInterval(checkJob, 700);
   try {
-    startHere(await api('watch', { ...body, kind: { cast: 'file', castlink: 'link' }[path] || 'play' }));
+    startHere(await api('watch', { ...body, kind: path === 'castlink' ? 'link' : 'play' }));
     return true;
   } catch (e) {
     return false;  // explained in the player, from the launch stages
@@ -1126,7 +1111,7 @@ $('#totv').addEventListener('click', async () => {
   stopHere(false);
   const ok = await act(path, path === 'play' ? { ...body, start: at, subDelay: h.subs ? h.delay : body.subDelay } : body, undefined, 'tv');
   api('unwatch', last).catch(() => {});
-  // a file or a link has no "start at": seek once the TV plays (a catalog movie resumes by itself)
+  // a link has no "start at": seek once the TV plays (a catalog movie resumes by itself)
   if (ok && path !== 'play' && at > 10) setTimeout(() => act('transport', { action: 'seek', seconds: at }), 2500);
 });
 // leaving the page: the server must not keep a torrent going for nobody
@@ -1157,22 +1142,6 @@ $('#castbar').addEventListener('submit', e => { e.preventDefault(); castLink($('
 $('#castdl').addEventListener('click', e => castLink(e.target, 'download', 'Downloading…'));
 $('#ytapp').addEventListener('click', () => act('youtube', { url: $('#link').value }, 'Video sent to the TV\'s YouTube app'));
 
-let files = [];
-function renderFiles() {
-  const q = $('#filter').value.toLowerCase(), ul = $('#files');
-  const shown = files.filter(f => f.name.toLowerCase().includes(q));
-  ul.replaceChildren(...shown.map(f => {
-    const li = document.createElement('li'), name = document.createElement('span'), sz = document.createElement('small'), b = document.createElement('button');
-    name.textContent = f.name; name.title = f.path;
-    sz.textContent = size(f.size); sz.className = 'muted mono';
-    b.textContent = 'Play'; b.dataset.cast = f.path;
-    li.append(name, sz, b);
-    return li;
-  }));
-  if (!shown.length) ul.innerHTML = '<li><span class="muted">No movies in this folder. Restart the server with your folder: python3 server.py ~/my/movies</span></li>';
-}
-$('#filter').addEventListener('input', renderFiles);
-api('files').then(r => { files = r.files; $('#dir').textContent = r.dir; renderFiles(); }).catch(e => toast('Error: ' + e.message));
 
 // ---- TV picker: the page title is the selector ----
 let tvInfo = null, offline = false;
@@ -1707,8 +1676,8 @@ document.addEventListener('click', e => {
   if (b) go(viewUrl(b.dataset.go));
 });
 
-// ---- Views: the address says which one is shown (?film=… for a movie page, otherwise #movies, #youtube, #files, #settings, #player) ----
-const VIEWS = ['home', 'movies', 'series', 'youtube', 'files', 'settings', 'player'];
+// ---- Views: the address says which one is shown (?film=… for a movie page, otherwise #movies, #youtube, #settings, #player) ----
+const VIEWS = ['home', 'movies', 'series', 'youtube', 'settings', 'player'];
 function route() {
   const q = new URLSearchParams(location.search), film = q.get('film'), h = location.hash.slice(1);
   const view = h === 'player' ? 'player' : film ? 'film' : VIEWS.includes(h) ? h : 'home', changed = document.body.dataset.view !== view;
@@ -1763,11 +1732,10 @@ route();
   const q = new URLSearchParams(playerQs), audio = q.get('audio') === null ? {} : { audio: +q.get('audio') };
   let mine = false; try { mine = q.get('on') === 'here' && sessionStorage.playing === playerQs; } catch {}
   await Promise.all([refresh(), checkJob(), ready]);
-  if (active || here || jobNow.busy) return;
+  if (active || here || jobNow.busy) { if (!q.get('film') && !q.get('link')) setPlayerQs(''); return; }  // parameters of no video: dropped
   const to = url => { playerQs = ''; history.replaceState(null, '', location.pathname + url); route(); };
   q.delete('on');
   if (q.get('film')) { resumeHere = mine; to('?' + q); }
-  else if (q.get('path')) { to(mine ? '#player' : '#files'); if (mine) watchHere('cast', { path: q.get('path'), ...audio }); }
   else if (q.get('link')) { $('#link').value = q.get('link'); to(mine ? '#player' : '#youtube'); if (mine) watchHere('castlink', { url: q.get('link'), mode: q.get('mode') || 'stream', ...audio }); }
   else to('#player');
 })();

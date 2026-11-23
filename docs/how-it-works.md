@@ -97,7 +97,7 @@ the TV, which plays the first; a browser plays the first too and offers no other
 - A source that names no tracker gets a fixed list of public ones in its magnet link (`TRACKERS` in `sources.py`):
   peers are found sooner than by the DHT alone, which shortens this wait and the one at Play. The torrent is thus
   announced to those trackers.
-- Limits: no choice for a link (YouTube…) or a pasted torrent link; for a file of the Mac, in the player only.
+- Limits: no choice for a link (YouTube…) or a pasted torrent link.
   The subtitles inside a file are listed for information but cannot be shown: the TV ignores them, and reading
   them out means reading the whole movie. They serve as the reference of the timing check.
 
@@ -109,8 +109,8 @@ the TV, which plays the first; a browser plays the first too and offers no other
   A movie watched past 95% is marked as finished.
 - The page address keeps the choice: `/?film=tt…&source=<torrent identifier>&file=<no.>&subs=<id>&audio=<no.>`.
   Reopening this link reopens the detail page with the source and subtitles preselected; nothing starts without a click.
-- **The player's address says what it plays**: the same parameters with `#player` for a movie, `?path=…#player` for a
-  file of the Mac, `?link=…#player` for a link, and `on=here` when the page itself plays it. It follows a change of
+- **The player's address says what it plays**: the same parameters with `#player` for a movie,
+  `?link=…#player` for a link, and `on=here` when the page itself plays it. It follows a change of
   sound track or subtitles and empties when the video stops. On a reload: the TV plays on and the page shows it; a
   video the same tab was playing here is launched again where it was left; otherwise the address goes back to the
   movie page (or the link field) with the same choices, and nothing starts without a press — a link received from
@@ -122,12 +122,11 @@ the TV, which plays the first; a browser plays the first too and offers no other
 
 | Source | Path |
 |---|---|
-| File from the Mac | served as is to the TV (with Range) |
 | YouTube & co link | `yt-dlp` gives the addresses → `ffmpeg` muxes to MPEG-TS without re-encoding → TV. A seek restarts the stream. |
 | Magnet link / torrent | TorrServer downloads in playback order (in memory) → relayed to the TV like a file |
-| "Download first" | `yt-dlp` downloads into `cache/`, then the file is sent (fallback) |
+| "Download first" | `yt-dlp` downloads into `cache/`, then the file is served as is to the TV, with Range (fallback) |
 | Catalog movie | source chosen in the detail page → TorrServer or direct link, relayed to the TV |
-| With subtitles | goes through the live stream, subtitles burned in (chosen in the movie's detail page; for a local file: `POST /api/cast {path, burn}`, no button) |
+| With subtitles | goes through the live stream, subtitles burned in (chosen in the movie's detail page) |
 
 Known limits: Arte does not start at the beginning of a movie (unresolved); multi-file torrents → largest video file.
 
@@ -149,7 +148,7 @@ movie, and it is cancelled if another video is launched.
 
 ### Formats the TV cannot decode
 
-Before sending a video (file or catalog movie), the server reads its codecs with `ffprobe` and compares them with what
+Before sending a video (catalog movie or downloaded link), the server reads its codecs with `ffprobe` and compares them with what
 the TV decodes (`TV_VIDEO`, `TV_AUDIO` in `server.py`). When something does not fit, the video goes through the live
 stream and only that part is re-encoded: AV1 video becomes H.264, DTS audio becomes stereo AAC, the rest is copied.
 The launch shows a "Converting for the TV" stage. As with burned-in subtitles, seeking then restarts the stream.

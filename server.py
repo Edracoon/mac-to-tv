@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """mac-to-tv: web interface to control a TV on the local network and play videos on it.
 
-    python3 server.py [movies_folder] [--lan]         # default folder: ~/Movies
+    python3 server.py [--lan]                         # --lan: also open to the local network, with a key
     → http://127.0.0.1:8765
 
     python3 -m unittest                               # the tests (see tests/__init__.py)
@@ -24,7 +24,6 @@ import hmac
 import html
 import ipaddress
 import json
-import mimetypes
 import os
 import re
 import secrets
@@ -49,8 +48,6 @@ from sources import CACHE, MIME, about, add_on_source, history, is_torrent, link
 from subs import fetch_subs, media_info, probe, vtt
 
 PORT = int(os.environ.get("PORT", "8765"))
-ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
-MEDIA_DIR = Path(ARGS[0] if ARGS else "~/Movies").expanduser().resolve()
 HERE = Path(__file__).resolve().parent
 
 APPS = ("YouTube",)  # apps we can launch through DIAL
@@ -269,18 +266,6 @@ def hms(t):
 
 def secs(t):
     return sum(int(x) * 60 ** i for i, x in enumerate(reversed(t.split(":")))) if re.fullmatch(r"[\d:]+", t or "") else 0
-
-
-def allowed_file(path, suffixes):
-    """The only files a request may make the server read: inside the movies folder or our own cache, of a known type.
-    A device holding the network key must not be able to reach the rest of the Mac. Symlinks and ".." are resolved
-    first, so a link inside the movies folder that points elsewhere is refused too."""
-    p = Path(str(path)).expanduser().resolve()
-    if not any(p.is_relative_to(root) for root in (MEDIA_DIR, CACHE.resolve())):
-        raise ValueError("this file is outside the movies folder")
-    if p.suffix.lower() not in suffixes or not p.is_file():
-        raise ValueError("file not found, or not a media file")
-    return p
 
 
 # What the TV decodes. Video checked on the Grundig Ultralogic 4K with generated clips (2026-11-18): H.264 and HEVC
@@ -656,23 +641,20 @@ class TVPlayer:
 
     # launching a video, by kind of source
 
-    def cast(self, path, burn=None, audio=None, start=0):
-        """A file of the Mac. burn: .srt file to burn into the picture (the video then goes through the live stream);
-        audio: rank of the sound track to play; start: at this second."""
-        p = allowed_file(path, MIME)
-        mime = MIME.get(p.suffix.lower()) or mimetypes.guess_type(p.name)[0] or "video/mp4"
+    def cast(self, path, audio=None, start=0):
+        """A video downloaded into cache/ (see media_fetch). audio: rank of the sound track to play; start: at this
+        second."""
+        p = Path(path)
+        mime = MIME.get(p.suffix.lower(), "video/mp4")
         title = re.sub(r" \[[\w-]{11}\]$", "", p.stem)
-        if burn:
-            burn = allowed_file(burn, {".srt"})
-        info = media_info(str(p)) if mime.startswith("video") else {"duration": 0, "video": "", "audio": [], "subs": []}
+        info = media_info(str(p))
         n, acodec = pick_audio(info, audio)
         convert = needs_convert(info["video"], acodec)
-        self.now = {"how": ("cast", {"path": str(p), "burn": burn and str(burn), "audio": n}), "tracks": info["audio"], "audio": n, "subs": "", "name": p.name}
-        if burn or convert or n:  # another sound track than the first: only a stream can leave the others out
+        self.now = {"how": ("cast", {"path": str(p), "audio": n}), "tracks": info["audio"], "audio": n, "subs": "", "name": p.name}
+        if convert or n:  # another sound track than the first: only a stream can leave the others out
             return self.start_live({"title": title, "duration": info["duration"], "thumbnail": None, "offset": max(int(start), 0),
-                                    "inputs": [(str(p), "")], "subs": burn, "convert": convert, "audio": n})
-        srt = p.with_suffix(".srt")
-        self.send(self.share(p, p.name, srt if srt.is_file() else None), title, mime, DLNA_FLAGS, f' size="{p.stat().st_size}"')
+                                    "inputs": [(str(p), "")], "subs": None, "convert": convert, "audio": n})
+        self.send(self.share(p, p.name), title, mime, DLNA_FLAGS, f' size="{p.stat().st_size}"')
         self.seek_once_playing(start)
         return {"title": title}
 
@@ -709,7 +691,7 @@ class TVPlayer:
             raise ValueError("invalid sound track")
         args = {**args, **{k: a[k] for k in ("audio", "subs", "subsAlt") if k in a}}
         if how == "cast":
-            return self.cast(args["path"], args.get("burn"), args.get("audio"), start)
+            return self.cast(args["path"], args.get("audio"), start)
         if "subs" in a:
             args["subDelay"] = 0  # a delay set by hand was for the other file
         return self.play({**args, "start": start})
@@ -823,16 +805,10 @@ class BrowserPlayer:
         return next(iter(self.watching.values()), None)
 
     def start(self, a):
-        """Prepares a video for the page's player. a["kind"]: "file" (path), "link" (url: page of a video site, or torrent),
+        """Prepares a video for the page's player. a["kind"]: "link" (url: page of a video site, or torrent),
         else a source returned by a Stremio add-on, as for TVPlayer.play(). Returns what the page needs to play it."""
         kind, track, start = a.get("kind"), None, 0
-        if kind == "file":
-            p = allowed_file(a["path"], MIME)
-            if MIME[p.suffix.lower()].startswith("image"):
-                raise ValueError("pictures can only be shown on the TV")
-            srt = p.with_suffix(".srt")
-            src = {"title": re.sub(r" \[[\w-]{11}\]$", "", p.stem), "inputs": [(str(p), "")], "name": p.name, "file": p, "subs": srt if srt.is_file() else None}
-        elif kind == "link" and not is_torrent(str(a.get("url") or "")):
+        if kind == "link" and not is_torrent(str(a.get("url") or "")):
             src = link_info(a["url"]) | {"name": "video", "vcodec": "h264", "acodec": "aac"}  # what sources.FORMAT asks the site for
         else:
             if kind == "link":
@@ -849,7 +825,7 @@ class BrowserPlayer:
             src["duration"], track, src["vcodec"], _ = probe("", info)
             src["audio"], src["acodec"] = pick_audio(info, a.get("audio"))
             src["tracks"] = info["audio"]
-        if kind not in ("file", "link") and a.get("subs"):
+        if kind != "link" and a.get("subs"):
             step("Preparing subtitles")
             src["sub_delay"] = float(a.get("subDelay") or 0)
             synced_subs(src, src["proxy"], a["subs"], sub_alts(a), track)
@@ -923,18 +899,13 @@ def read_source(a):
     mine.job = Launches()  # its stages ("Finding torrent sources") are nobody's launch
     mine.id = mine.job.id
     try:
-        if a.get("path"):
-            p = allowed_file(a["path"], MIME)
-            url, name = str(p), p.name
+        h = str(a.get("infoHash") or "").lower()
+        looking.add(h)
+        try:
+            url, name, _ = add_on_source(a, beside={torrent_hash(tv_player.current()), torrent_hash(browser.current())} | looking)
             info = media_info(url)
-        else:
-            h = str(a.get("infoHash") or "").lower()
-            looking.add(h)
-            try:
-                url, name, _ = add_on_source(a, beside={torrent_hash(tv_player.current()), torrent_hash(browser.current())} | looking)
-                info = media_info(url)
-            finally:
-                looking.discard(h)
+        finally:
+            looking.discard(h)
     finally:
         del mine.job, mine.id
     if not info["video"] and not info["audio"]:
@@ -944,11 +915,11 @@ def read_source(a):
 
 def source_tracks(a):
     """What a source holds, before it is played: {"name", "duration", "audio": [tracks], "subs": [tracks]} (see
-    media_info). a: a source returned by a Stremio add-on, or {"path": a file of the Mac}.
+    media_info). a: a source returned by a Stremio add-on.
     For a torrent, it has to be opened: it is added beside what is playing, and dropped with the next launch or stop.
     What a torrent holds never changes, so the answer is kept on disk: the second time it comes at once, and the
     torrent is still opened, in the background, for Play to find it ready."""
-    key = json.dumps([a.get(k) for k in ("infoHash", "fileIdx", "filename", "url", "path")])
+    key = json.dumps([a.get(k) for k in ("infoHash", "fileIdx", "filename", "url")])
     if key not in looked_at:
         memo = CACHE / "tracks" / (hashlib.sha1(key.encode()).hexdigest() + ".json") if a.get("infoHash") else None
         if memo and memo.exists():
@@ -1074,19 +1045,6 @@ def tidy():
     subprocess.run(["pkill", "-f", str(HERE / "bin" / "TorrServer")], capture_output=True)
 
 
-def list_files():
-    out = []
-    for root, dirs, files in os.walk(MEDIA_DIR):  # os.walk skips unreadable folders
-        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not d.endswith(".tvlibrary"))
-        for f in sorted(files):
-            p = Path(root, f)
-            if p.suffix.lower() in MIME and not f.startswith("."):
-                out.append({"path": str(p), "name": str(p.relative_to(MEDIA_DIR)), "size": p.stat().st_size})
-                if len(out) >= 2000:
-                    return out
-    return out
-
-
 def parse_range(header, size):
     """Range header → (start, end) inclusive, None for the whole file, ValueError if out of bounds."""
     m = re.fullmatch(r"bytes=(\d*)-(\d*)", (header or "").strip())
@@ -1114,8 +1072,6 @@ def post_action(path, a):
         if a.get("action") == "stop":
             return tv_player.stop()
         return tv_player.transport(a.get("action"), a.get("seconds", 0))
-    if path == "/api/cast":
-        return tv_player.job.run(Path(str(a.get("path", ""))).name, tv_player.cast, a["path"], a.get("burn"), a.get("audio"))
     if path == "/api/youtube":
         return tv_player.dial("YouTube", "POST", f"v={youtube_id(a['url'])}".encode())
     if path == "/api/castlink":
@@ -1134,7 +1090,7 @@ def post_action(path, a):
     if path == "/api/dismiss":
         return (browser if a.get("watch") else tv_player).job.dismiss()
     if path == "/api/watch":
-        return browser.job.run(a.get("title") or Path(str(a.get("path") or "")).name or "Video", browser.start, a)
+        return browser.job.run(a.get("title") or "Video", browser.start, a)
     if path == "/api/watchat":
         return {"start": watch_at(browser.watching[str(a.get("token"))], a.get("t") or 0)}
     if path == "/api/watching":
@@ -1239,7 +1195,6 @@ class Handler(BaseHTTPRequestHandler):
             "/api/stats": stats.summary,
             "/api/status": tv_player.public_status,
             "/api/apps": tv_player.apps,
-            "/api/files": lambda: {"dir": str(MEDIA_DIR), "files": list_files()},
             "/api/config": config.addons,
             "/api/links": lambda: {"links": lan_links()},
             "/api/job": tv_player.job.public,
@@ -1289,7 +1244,7 @@ class Handler(BaseHTTPRequestHandler):
         if src and what == "subs.vtt" and src.get("subs"):
             return self.reply(200, vtt(src["subs"].read_text("utf-8", "replace"), number).encode(), "text/vtt; charset=utf-8")
         if src and what == "file" and src["direct"]:
-            return self.file(src["file"], head) if src.get("file") else self.proxy(src, head)
+            return self.proxy(src, head)
         if src and what == "stream":
             still = lambda: browser.current() is src
             return self.pipe(watch_cmd(src, max(number, 0)), "video/mp4", head, still, browser.job.fail)
@@ -1416,7 +1371,7 @@ if __name__ == "__main__":
     torrserver.start()
     threading.Thread(target=track, daemon=True).start()
     tv_player.restore()
-    print(f"TV: {tv_player.tv.name + ' (' + tv_player.tv.ip + ')' if tv_player.tv else 'to be picked in the page'} · movies: {MEDIA_DIR}\n→ http://127.0.0.1:{PORT}", flush=True)
+    print(f"TV: {tv_player.tv.name + ' (' + tv_player.tv.ip + ')' if tv_player.tv else 'to be picked in the page'}\n→ http://127.0.0.1:{PORT}", flush=True)
     if LAN_KEY:
         print(f"→ local network: http://{tv_player.local_ip()}:{PORT}/?key={LAN_KEY}", flush=True)
         print(f"→ or by name:    http://{LOCAL_NAMES[0]}:{PORT}/?key={LAN_KEY}", flush=True)

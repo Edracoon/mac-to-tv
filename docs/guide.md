@@ -39,7 +39,7 @@ YouTube changes often: if a link fails, start with `brew upgrade yt-dlp`.
 ## Running
 
 ```sh
-python3 server.py [movies_folder] [--lan]     # default folder: ~/Movies; --lan: local network access
+python3 server.py [--lan]     # --lan: local network access
 # → open http://127.0.0.1:8765
 ```
 
@@ -55,7 +55,7 @@ python3 server.py [movies_folder] [--lan]     # default folder: ~/Movies; --lan:
 To leave it running on a Mac that stays at home:
 
 ```sh
-./service.sh install [movies_folder]   # start now, at every login, and restart if it crashes
+./service.sh install                   # start now, at every login, and restart if it crashes
 ./service.sh status                    # is it running?
 ./service.sh logs                      # follow server.log
 ./service.sh uninstall                 # stop and remove the service
@@ -83,8 +83,8 @@ To leave it running on a Mac that stays at home:
   The key is in `lan-key.txt`; delete this file and restart to change it (the devices will have to open the new link).
   Without the key, a device on the network gets a refusal (403). Access stays limited to the local network: do not forward this port on the router.
 - **What a device holding the key can and cannot do.** It can use the whole interface: remote, catalog, launching
-  videos. It cannot read the Mac's files: the server only opens files inside the movies folder (and its own cache),
-  after resolving `..` and symbolic links, and only media files. Torrents are accepted as magnet links, hashes or web
+  videos. It cannot read the Mac's files: no request can name a file of the Mac, the server only plays links,
+  torrents and what it downloaded itself into its cache. Torrents are accepted as magnet links, hashes or web
   addresses, never as a local path. A TV can only be selected at a private network address.
 - **The video being played** is served at `/media/<token>/…` (random token, renewed on every send). That address is
   never given to the page, and the server only answers it for the selected TV: the TV itself tells anyone on the

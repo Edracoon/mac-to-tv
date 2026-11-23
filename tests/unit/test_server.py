@@ -6,17 +6,12 @@ import unittest
 from pathlib import Path
 
 from tests import server
-from server import (MIME, allowed_file, browser_convert, hms, live_cmd, needs_convert, parse_range, pick_audio, plain_error, secs, stats_summary,
+from server import (add_on_source, browser_convert, hms, live_cmd, needs_convert, parse_range, pick_audio, plain_error, secs, stats_summary,
                     step, stream_error, watch_at, watch_cmd)
 from sources import torrserver
 
 
 class Files(unittest.TestCase):
-    def test_nothing_outside_the_movies_folder_can_be_read(self):
-        for outside in ("/etc/hosts", "~/.ssh/id_rsa", str(server.MEDIA_DIR / ".." / "x.mkv"), str(server.HERE / "lan-key.txt"), str(server.HERE / "server.py")):
-            with self.assertRaises(ValueError, msg=outside):
-                allowed_file(outside, MIME)
-
     def test_range_header(self):
         self.assertIsNone(parse_range(None, 100))
         self.assertEqual(parse_range("bytes=0-", 100), (0, 99))
@@ -117,8 +112,8 @@ class Launching(unittest.TestCase):
 
     def test_a_failed_launch_says_why(self):
         with self.assertRaises(ValueError):
-            self.job.run("x", allowed_file, "/etc/hosts", MIME)
-        self.assertEqual((self.job.error, self.job.busy), ("This file is outside the movies folder.", False))
+            self.job.run("x", add_on_source, {"url": "file:///etc/hosts"})
+        self.assertEqual((self.job.error, self.job.busy), ("This source is neither a torrent nor a direct link.", False))
 
     def test_errors_in_plain_words(self):
         self.assertEqual(plain_error(ValueError("unrecognized link")), ("Unrecognized link.", ""))

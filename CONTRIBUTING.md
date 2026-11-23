@@ -43,7 +43,7 @@ Playback relies on standard DLNA, but each player has its own requirements. Ever
 |---|---|
 | The TV rejects the video as soon as it is sent | `TVPlayer.send()`: DIDL-Lite metadata, MIME type (`MIME` table in `sources.py`), `DLNA_FLAGS` |
 | The video starts but pause or seek are refused | `Handler.media()`: HTTP headers, `Range` responses |
-| Links (YouTube…) do not work, files do | `live_cmd()` and `Handler.live()`: MPEG-TS stream with no known length |
+| Links (YouTube…) do not work, catalog movies do | `live_cmd()` and `Handler.live()`: MPEG-TS stream with no known length |
 | The displayed state is wrong | `TVPlayer.status()`: state names returned by `GetTransportInfo` |
 
 To understand what the TV asks for, start the server with `> server.log 2>&1`: every request from the TV is logged there
@@ -54,7 +54,7 @@ Rules for these fixes:
   (manufacturer, model, services), not on a constant;
 - note the quirk you found in [docs/how-it-works.md](docs/how-it-works.md), in the driver section or the compatibility table.
 
-No TV at hand? `tests/e2e/fake_tv.py` is a DLNA player that runs on the Mac; `python3 -m unittest` plays files and
+No TV at hand? `tests/e2e/fake_tv.py` is a DLNA player that runs on the Mac; `python3 -m unittest` plays videos and
 streams on it. If your TV misbehaves in a way it does not reproduce, add the behaviour to it, with a test.
 
 ## 3. Write a remote driver

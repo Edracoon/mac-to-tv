@@ -23,7 +23,6 @@ plays on the TV. No box to buy, no app to install on the TV, no account.
   playing, and change it, like the subtitles, from the player while you watch.
 - **Pick up where you stopped**, on every movie and every episode, even after closing the page.
 - **YouTube without ads**, and many other video sites: search from the page, or paste a link.
-- **Your own files**: the videos of a folder on the Mac, one click away.
 - **Watch in the browser instead**, when the TV is taken: same catalog, same subtitles. A button sends it to the TV at
   the same second when it is free again.
 - **The page is the remote.** Play, pause, seek, volume; and on supported TVs, power, backlight and picture mode. On a

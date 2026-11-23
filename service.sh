@@ -1,11 +1,11 @@
 #!/bin/sh
 # Run mac-to-tv as a background service on macOS (a per-user launchd agent).
 #
-#   ./service.sh install [movies_folder]   start now, at every login, and restart if it crashes
+#   ./service.sh install                   start now, at every login, and restart if it crashes
 #   ./service.sh uninstall                 stop and remove the service
 #   ./service.sh status                    is it running?
 #   ./service.sh logs                      follow server.log
-#   ./service.sh plist [movies_folder]     print the launchd file without installing it
+#   ./service.sh plist                     print the launchd file without installing it
 #
 # While it runs, the server keeps the Mac awake when it is plugged in (it starts `caffeinate` itself). Nothing else on
 # the Mac is changed: on battery, or with the lid closed, it sleeps as usual and the server pauses until it wakes.
@@ -18,8 +18,6 @@ TARGET="gui/$(id -u)"
 
 plist() {
   python=$(command -v python3) || { echo "python3 not found" >&2; exit 1; }
-  folder=""
-  [ $# -gt 0 ] && folder="    <string>$(cd "$1" && pwd)</string>"
   cat <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -27,7 +25,6 @@ plist() {
   <key>Label</key><string>$LABEL</string>
   <key>ProgramArguments</key><array>
     <string>$python</string><string>$DIR/server.py</string><string>--lan</string>
-$folder
   </array>
   <key>WorkingDirectory</key><string>$DIR</string>
   <!-- launchd starts with a bare PATH: add Homebrew so yt-dlp and ffmpeg are found -->
@@ -45,13 +42,12 @@ EOF
 
 case "${1:-}" in
   install)
-    shift
     mkdir -p "$HOME/Library/LaunchAgents"
     launchctl bootout "$TARGET/$LABEL" 2>/dev/null || true
     # bootout returns before the old server is gone, and bootstrap fails ("Input/output error") while it is still there
     n=0
     while launchctl print "$TARGET/$LABEL" >/dev/null 2>&1; do n=$((n + 1)); [ $n -gt 20 ] && break; sleep 1; done
-    plist "$@" > "$PLIST"
+    plist > "$PLIST"
     # the addresses of this start, not of an earlier one: only what the log gains from here on is read
     before=$(wc -l < "$DIR/server.log" 2>/dev/null || echo 0)
     launchctl bootstrap "$TARGET" "$PLIST"
@@ -75,8 +71,7 @@ case "${1:-}" in
     tail -n 30 -f "$DIR/server.log"
     ;;
   plist)
-    shift
-    plist "$@"
+    plist
     ;;
   *)
     sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
