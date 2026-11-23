@@ -356,7 +356,8 @@ body.hasmini #toast{bottom:76px}
   <div class="view" id="v-movies" hidden>
     <section id="films">
       <form class="bar" id="searchform">
-        <input id="q" type="text" placeholder="Search for a movie…">
+        <input id="q" type="text" enterkeyhint="search" placeholder="Search for a movie…">
+        <button>Search</button>
         <select id="cat" title="Catalog"></select>
         <select id="genre" title="Genre"></select>
       </form>
@@ -451,7 +452,7 @@ body.hasmini #toast{bottom:76px}
     <section>
       <h2>Search YouTube</h2>
       <form class="bar" id="ytform">
-        <input id="ytq" type="text" placeholder="Search YouTube…">
+        <input id="ytq" type="text" enterkeyhint="search" placeholder="Search YouTube…">
         <button>Search</button>
       </form>
       <div id="ytres" class="vgrid"></div>
