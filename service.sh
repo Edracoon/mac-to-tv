@@ -48,11 +48,20 @@ case "${1:-}" in
     shift
     mkdir -p "$HOME/Library/LaunchAgents"
     launchctl bootout "$TARGET/$LABEL" 2>/dev/null || true
+    # bootout returns before the old server is gone, and bootstrap fails ("Input/output error") while it is still there
+    n=0
+    while launchctl print "$TARGET/$LABEL" >/dev/null 2>&1; do n=$((n + 1)); [ $n -gt 20 ] && break; sleep 1; done
     plist "$@" > "$PLIST"
+    # the addresses of this start, not of an earlier one: only what the log gains from here on is read
+    before=$(wc -l < "$DIR/server.log" 2>/dev/null || echo 0)
     launchctl bootstrap "$TARGET" "$PLIST"
-    sleep 3
     echo "Installed. It starts at login and restarts by itself. Addresses:"
-    grep '→' "$DIR/server.log" | tail -3 || echo "(not started yet: ./service.sh logs)"
+    n=0
+    until tail -n +$((before + 1)) "$DIR/server.log" 2>/dev/null | grep -q 'or by name\|→ http://127'; do
+      n=$((n + 1)); [ $n -gt 30 ] && break; sleep 1
+    done
+    sleep 1
+    tail -n +$((before + 1)) "$DIR/server.log" 2>/dev/null | grep '→' || echo "(not started yet: ./service.sh logs)"
     ;;
   uninstall)
     launchctl bootout "$TARGET/$LABEL" 2>/dev/null || true
