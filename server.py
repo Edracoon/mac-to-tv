@@ -1174,15 +1174,22 @@ class Handler(BaseHTTPRequestHandler):
                     and cookie and hmac.compare_digest(cookie[1], LAN_KEY))
 
     def lan_login(self):
-        """/?key=… from the local network: sets the access cookie (1 year) and redirects to the page."""
+        """/?key=… from the local network: sets the access cookie (1 year) and sends a page that goes to the interface."""
         m = re.search(r"[?&]key=([\w-]+)", self.path)
         if not (LAN_KEY and m and hmac.compare_digest(m[1], LAN_KEY)):
             return False
-        self.send_response(302)
+        # Not a 302: a browser opened by a QR scanner or another app follows a redirect without the cookie it has just
+        # been given (SameSite=Strict, and the visit came from elsewhere), and lands on "access denied". A page that
+        # goes to / by itself is a visit from this site: the cookie is sent.
+        body = b'<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/"><script>location.replace("/")</script><a href="/">Open mac-to-tv</a>'
+        self.send_response(200)
         self.send_header("Set-Cookie", f"tvkey={LAN_KEY}; Max-Age=31536000; Path=/; HttpOnly; SameSite=Strict")
-        self.send_header("Location", "/")
-        self.send_header("Content-Length", "0")
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
         return True
 
     def reply(self, code, body, ctype="application/json; charset=utf-8"):
