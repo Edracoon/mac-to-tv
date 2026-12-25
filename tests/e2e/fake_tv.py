@@ -140,10 +140,10 @@ class FakeTV:
             while True:
                 try:
                     data, addr = s.recvfrom(2048)
+                    if data.startswith(b"M-SEARCH") and (b"ssdp:all" in data or b"MediaRenderer" in data):
+                        s.sendto(reply, addr)
                 except OSError:
-                    return  # closed
-                if data.startswith(b"M-SEARCH") and (b"ssdp:all" in data or b"MediaRenderer" in data):
-                    s.sendto(reply, addr)
+                    return  # closed (Linux only notices at the next query, when answering it)
         threading.Thread(target=loop, daemon=True).start()
         return s
 

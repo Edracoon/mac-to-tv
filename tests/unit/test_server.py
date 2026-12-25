@@ -47,11 +47,28 @@ class StreamsForTheTV(unittest.TestCase):
     def test_burned_in_subtitles_follow_a_seek_and_the_delay(self):
         cmd = " ".join(live_cmd({"offset": 369, "sub_delay": 1.5, "inputs": [("/a.mkv", "")], "subs": "/s.srt"}))
         self.assertIn("setpts=PTS+(367.5)/TB", cmd)
+        self.assertIn("-pix_fmt yuv420p", cmd)  # a 10-bit movie must not become 10-bit H.264
 
     def test_why_a_stream_broke(self):
         self.assertEqual(stream_error(""), ("The video source stopped responding.", ""))
         self.assertEqual(stream_error("[in#0/hls @ 0x1] Error during demuxing: Input/output error")[1], "Error during demuxing: Input/output error")
         self.assertIn("refused", stream_error("x\n[https @ 0x2] Server returned 403 Forbidden (access denied)")[0])
+
+
+class TheLinuxComputer(unittest.TestCase):
+    def test_it_stays_awake_on_mains_power_only(self):
+        def supplies(d, **kinds):
+            for name, files in kinds.items():
+                (Path(d) / name).mkdir()
+                for f, text in files.items():
+                    (Path(d) / name / f).write_text(text + "\n")
+            return server.plugged_in(Path(d))
+        battery, mouse = {"type": "Battery"}, {"type": "Battery", "scope": "Device"}
+        for expected, kinds in ((True, {}), (True, {"mouse": mouse}), (False, {"BAT0": battery}),
+                                (False, {"BAT0": battery, "AC": {"type": "Mains", "online": "0"}}),
+                                (True, {"BAT0": battery, "AC": {"type": "Mains", "online": "1"}})):
+            with self.subTest(kinds=kinds), tempfile.TemporaryDirectory() as d:
+                self.assertEqual(supplies(d, **kinds), expected)
 
 
 class StreamsForTheBrowser(unittest.TestCase):

@@ -137,7 +137,7 @@ resume positions, figures) and nothing after it:
 |---|---|---|
 | Server state | the `TVPlayer` object, addresses under `/media/<token>/` (open to the TV) | the `BrowserPlayer` object, addresses under `/watch/<token>/` (the page only) |
 | MP4 with H.264 + AAC/MP3 | served as a file | served as a file: seeking is instant |
-| MKV, YouTube, AC3/DTS sound, HEVC, AV1… | file, or MPEG-TS live stream | fragmented MP4 from `ffmpeg`: H.264 picture copied, anything else re-encoded (hardware H.264, 1080p at most), sound to stereo AAC |
+| MKV, YouTube, AC3/DTS sound, HEVC, AV1… | file, or MPEG-TS live stream | fragmented MP4 from `ffmpeg`: H.264 picture copied, anything else re-encoded (H.264, 1080p at most), sound to stereo AAC |
 | Seeking in a stream | restarts the stream | restarts the stream (`/api/watchat` says where it really starts: a copied picture starts on the key frame before) |
 | Subtitles | burned into the picture | a text track drawn by the browser (`.srt` served as WebVTT): changing the delay is instant |
 | Position, time played | read from the TV every 10 s | reported by the page every 10 s (`/api/watching`) |
@@ -203,13 +203,13 @@ Quirks observed on this TV (other DLNA players may behave differently):
 - files must be served over HTTP/1.1 with Range, otherwise the TV stays on "loading" and refuses pause and seek;
 - formats played: MKV, MP4, MOV, AVI, MPEG-TS, FLV; H.264 + AAC is the safe combination;
 - **subtitles**: the TV ignores external `.srt` files and does not display embedded tracks (MKV/MP4) →
-  burn-in into the picture with `ffmpeg-full` (`h264_videotoolbox` hardware re-encoding). It is also the most
+  burn-in into the picture with `ffmpeg-full` (re-encoding by `h264_videotoolbox` on macOS, `libx264` on Linux). It is also the most
   portable method: it does not depend on the TV.
 
 ## Tests
 
 ```sh
-python3 -m unittest                              # everything, about 15 s
+python3 -m unittest                              # everything, about 15 s (or: make test)
 python3 -m unittest discover -s tests/unit -t .  # unit tests only: no network, no ffmpeg
 python3 -m unittest discover -s tests/e2e -t .   # the server driving a fake TV
 ```
@@ -220,7 +220,7 @@ python3 -m unittest discover -s tests/e2e -t .   # the server driving a fake TV
   player that runs on the Mac, answers the same commands as a TV and really fetches the video. It reproduces what
   caused bugs on the real one: a TV that keeps reporting the previous video for a few seconds, one that stops right
   away on a format it cannot decode. These tests need `ffmpeg` and `ffprobe` (the clips are generated); the one on
-  burned-in subtitles also needs `ffmpeg-full` and is skipped without it.
+  burned-in subtitles also needs `ffmpeg-full` on macOS, `libx264` on Linux, and is skipped without it.
 
 The tests use no real TV and no torrent engine, and write nothing to the files of an installation.
 

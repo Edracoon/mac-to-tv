@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """mac-to-tv: web interface to control a TV on the local network and play videos on it.
 
-    python3 server.py [movies_folder] [--lan]         # default folder: ~/Movies
+    python3 server.py [movies_folder] [--lan]         # default folder: ~/Movies (Linux: the desktop's videos folder)
     → http://127.0.0.1:8765
 
     python3 -m unittest                               # the tests (see tests/__init__.py)
@@ -50,7 +50,21 @@ from subs import fetch_subs, probe, vtt
 
 PORT = int(os.environ.get("PORT", "8765"))
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
-MEDIA_DIR = Path(ARGS[0] if ARGS else "~/Movies").expanduser().resolve()
+
+
+def default_movies():
+    """~/Movies on a Mac. On Linux the videos folder of the desktop, whatever its language ("~/Vidéos"…)."""
+    if sys.platform == "darwin":
+        return "~/Movies"
+    try:
+        found = subprocess.run(["xdg-user-dir", "VIDEOS"], capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        found = ""
+    # without such a folder, xdg-user-dir answers the home folder: never share that one
+    return found if found and Path(found).resolve() != Path.home().resolve() else "~/Videos"
+
+
+MEDIA_DIR = Path(ARGS[0] if ARGS else default_movies()).expanduser().resolve()
 HERE = Path(__file__).resolve().parent
 
 APPS = ("YouTube",)  # apps we can launch through DIAL
@@ -299,6 +313,13 @@ def needs_convert(vcodec, acodec):
 # brew install ffmpeg-full: the standard ffmpeg lacks the subtitles filter (/opt/homebrew = Apple Silicon, /usr/local = Intel)
 FFMPEG_SUBS = next((p for p in ("/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg", "/usr/local/opt/ffmpeg-full/bin/ffmpeg") if os.path.exists(p)), "ffmpeg")
 
+# Re-encoding the picture. Always 8 bits: libx264 would make 10-bit H.264 of a 10-bit movie, which TVs and browsers do not decode.
+# Mac: the hardware encoder. Elsewhere libx264, on the processor: "veryfast" does 4K with subtitles at 1.7x real time on a
+# 12-thread laptop. -g: its default is a key frame every 10 s, and the browser's stream is sent one key frame at a time.
+# ponytail: no VAAPI/NVENC; add them, checked at startup, for machines too slow for libx264 (Raspberry Pi).
+H264 = [*(["-c:v", "h264_videotoolbox"] if sys.platform == "darwin" else ["-c:v", "libx264", "-preset", "veryfast", "-g", "48"]),
+        "-b:v", "8M", "-pix_fmt", "yuv420p"]
+
 
 def ffmpeg_inputs(inputs, offset, first=""):
     """ffmpeg arguments that read `inputs` ([(address, HTTP headers)]) from second `offset`, picture and sound mapped:
@@ -323,15 +344,15 @@ def live_cmd(live):
     cmd = [FFMPEG_SUBS if live.get("subs") else "ffmpeg", "-v", "error"] + ffmpeg_inputs(live["inputs"], live["offset"])
     if live.get("convert") and not live.get("subs"):
         # A format the TV cannot decode: re-encode only what is needed, copy the rest
-        video = ["-c:v", "h264_videotoolbox", "-b:v", "8M", "-pix_fmt", "yuv420p"] if "video" in live["convert"] else ["-c:v", "copy"]
+        video = H264 if "video" in live["convert"] else ["-c:v", "copy"]
         audio = ["-c:a", "aac", "-ac", "2", "-b:a", "192k"] if "audio" in live["convert"] else ["-c:a", "copy"]
         return cmd + video + audio + ["-f", "mpegts", "pipe:1"]
     if live.get("subs"):
-        # The TV does not display external subtitles: we burn them into the picture (hardware re-encoding, ~8x real time).
+        # The TV does not display external subtitles: we burn them into the picture (re-encoding: ~8x real time on a Mac).
         # setpts: after a seek, the picture restarts from 0; we shift it so the subtitles land at the right time.
         srt = str(live["subs"]).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
         return cmd + ["-vf", f"setpts=PTS+({live['offset'] - live.get('sub_delay', 0)})/TB,subtitles='{srt}',setpts=PTS-STARTPTS",
-                      "-c:v", "h264_videotoolbox", "-b:v", "8M", "-c:a", "aac", "-ac", "2", "-b:a", "192k",  # stereo AAC sound: always plays
+                      *H264, "-c:a", "aac", "-ac", "2", "-b:a", "192k",  # stereo AAC sound: always plays
                       "-f", "mpegts", "pipe:1"]
     return cmd + ["-c", "copy", "-f", "mpegts", "pipe:1"]
 
@@ -728,8 +749,8 @@ def watch_subs(src):
 def watch_cmd(src, start):
     """start: where watch_at() said the stream can start."""
     if "video" in src["convert"]:
-        # hardware H.264, at most 1080p: 8 Mb/s is too little for 4K. ponytail: HDR is not tone-mapped, its colours come out dull.
-        video = ["-vf", "scale=-2:'min(1080,ih)'", "-c:v", "h264_videotoolbox", "-b:v", "8M", "-pix_fmt", "yuv420p"]
+        # at most 1080p: 8 Mb/s is too little for 4K. ponytail: HDR is not tone-mapped, its colours come out dull.
+        video = ["-vf", "scale=-2:'min(1080,ih)'", *H264]
     else:
         video = ["-c:v", "copy"]
         if start and src["vcodec"]:
@@ -926,7 +947,8 @@ def local_names():
         if r.stdout.strip():
             names.insert(0, r.stdout.strip().lower() + ".local")
     except OSError:
-        pass
+        if os.path.exists("/run/avahi-daemon/socket"):  # Linux: the same service, by Avahi, under the host name
+            names.insert(0, names[0].split(".")[0] + ".local")
     return list(dict.fromkeys(names))
 
 
@@ -939,15 +961,50 @@ def lan_links():
 
 
 def qr_png(text):
-    """QR code of `text` as a PNG, drawn by ffmpeg-full (already needed for subtitles): no extra dependency."""
+    """QR code of `text` as a PNG, drawn by ffmpeg, or by qrencode where ffmpeg was built without it (Ubuntu)."""
     with tempfile.NamedTemporaryFile("w", suffix=".txt") as f:  # a file, so the address needs no escaping in the filter
         f.write(text)
         f.flush()
         r = subprocess.run([FFMPEG_SUBS, "-v", "error", "-f", "lavfi", "-i", f"qrencodesrc=textfile={f.name}:q=480:Q=560",
                             "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1"], capture_output=True, timeout=20)
+    if r.returncode or not r.stdout:  # the address holds the key: given on stdin, not on a command line anyone can list
+        r = subprocess.run(["qrencode", "-t", "PNG", "-s", "12", "-m", "3", "-o", "-"], input=text.encode(), capture_output=True, timeout=20)
     if r.returncode or not r.stdout:
         raise LookupError
     return r.stdout
+
+
+def plugged_in(supplies=Path("/sys/class/power_supply")):
+    """Linux: running on mains power? True on a computer that has no battery."""
+    mains = battery = False
+    for d in supplies.glob("*"):
+        try:
+            if (d / "type").read_text().strip() == "Battery":
+                # scope "Device": the battery of a mouse or a headset
+                battery |= not (d / "scope").exists() or (d / "scope").read_text().strip() != "Device"
+            else:
+                mains |= (d / "online").read_text().strip() != "0"
+        except OSError:
+            pass
+    return mains or not battery
+
+
+def stay_awake():
+    """Linux: what `caffeinate -s` does on a Mac: no sleep while plugged in, for as long as this server runs.
+    The lock lasts as long as `cat`, which ends when its input closes: when we close it, or when we die."""
+    lock = None
+    while True:
+        if lock and not plugged_in():
+            lock.stdin.close()
+            lock.wait()
+            lock = None
+        elif not lock and plugged_in():
+            try:
+                lock = subprocess.Popen(["systemd-inhibit", "--what=idle:sleep", "--who=mac-to-tv", "--why=Video server", "cat"],
+                                        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError:
+                return  # no systemd
+        time.sleep(30)
 
 
 def tidy():
@@ -1291,6 +1348,8 @@ if __name__ == "__main__":
     tidy()
     if os.path.exists("/usr/bin/caffeinate"):  # macOS: stay awake while plugged in, for as long as this server runs
         subprocess.Popen(["/usr/bin/caffeinate", "-s", "-w", str(os.getpid())])
+    elif sys.platform == "linux":
+        threading.Thread(target=stay_awake, daemon=True).start()
     torrserver.start()
     threading.Thread(target=track, daemon=True).start()
     tv_player.restore()

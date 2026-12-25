@@ -2,7 +2,7 @@
 
 **Your movies, series and videos on the TV you already own, driven from any browser at home.**
 
-A Mac on your network becomes a small media center: you pick something in a web page, on a laptop or a phone, and it
+A Mac or Linux computer on your network becomes a small media center: you pick something in a web page, on a laptop or a phone, and it
 plays on the TV. No box to buy, no app to install on the TV, no account.
 
 ![The interface: home, catalog, movie and series pages, playing on the TV, the remote, playing in the browser, YouTube](docs/demo.gif)
@@ -21,12 +21,12 @@ plays on the TV. No box to buy, no app to install on the TV, no account.
   clear. Two buttons do the rest.
 - **Pick up where you stopped**, on every movie and every episode, even after closing the page.
 - **YouTube without ads**, and many other video sites: search from the page, or paste a link.
-- **Your own files**: the videos of a folder on the Mac, one click away.
+- **Your own files**: the videos of a folder on the computer, one click away.
 - **Watch in the browser instead**, when the TV is taken: same catalog, same subtitles. A button sends it to the TV at
   the same second when it is free again.
 - **The page is the remote.** Play, pause, seek, volume; and on supported TVs, power, backlight and picture mode. On a
   phone, scan a QR code and it is in your pocket.
-- **It runs at home.** The server is your Mac, on your local network: no account, and no service of ours in between.
+- **It runs at home.** The server is your own computer, on your local network: no account, and no service of ours in between.
   It only goes out to fetch what you ask for: the catalog, the subtitles, the videos.
 
 ## Does it work with my TV?
@@ -42,19 +42,24 @@ Panasonic, Grundig, Beko…). The page finds the TVs on your network and tells y
 
 ## Get started
 
-You need a Mac that stays on while you watch, on the same network as the TV, with [Homebrew](https://brew.sh).
+You need a Mac or a Linux computer that stays on while you watch, on the same network as the TV, with:
+
+| | macOS | Linux |
+|---|---|---|
+| To have first | [Homebrew](https://brew.sh) | Python 3.10 or later, `git`, `make`, `curl`, and [uv](https://docs.astral.sh/uv) or `pipx` |
+| Installed by `make setup` | `yt-dlp`, `ffmpeg`, `ffmpeg-full`, TorrServer | `ffmpeg` and `qrencode` (with `apt`; install them yourself on other distributions), `yt-dlp`, TorrServer |
 
 ```sh
-brew install yt-dlp ffmpeg ffmpeg-full
 git clone https://github.com/Edracoon/mac-to-tv.git && cd mac-to-tv
-mkdir -p bin && curl -L -o bin/TorrServer \
-  https://github.com/YouROK/TorrServer/releases/download/MatriX.147.2/TorrServer-darwin-arm64 && chmod +x bin/TorrServer
-python3 server.py
+make setup
+make run
 ```
 
-Open <http://127.0.0.1:8765>, choose your TV, and play something. (Intel Mac: take `TorrServer-darwin-amd64`.)
+The Makefile detects the system and the processor by itself; `make` alone lists the commands. Open
+<http://127.0.0.1:8765>, choose your TV, and play something.
 
-- To use it from a phone or another computer: `python3 server.py --lan`, then scan the QR code shown in the page.
+- To use it from a phone or another computer: `make lan`, then scan the QR code shown in the page.
+- To play the files of another folder: `make run MOVIES=/path/to/folder`.
 - To leave it running for good: `./service.sh install`.
 - The catalog and the subtitles come from two add-ons set up by default. **No source of movies is included**: you add
   the source add-ons of your choice in Settings. mac-to-tv ships no content; what you play with it is up to you.
@@ -64,7 +69,8 @@ The full guide (every option, running as a service, access from other devices, s
 
 ## Good to know
 
-- macOS only for now ([Linux is on the list](https://github.com/Edracoon/mac-to-tv/issues/15)).
+- On Linux, the processor does the video conversions (subtitles on the TV, some formats): a small machine such as a
+  Raspberry Pi will not keep up with 4K ([details](docs/guide.md#video-conversion-on-linux)).
 - The interface is in English.
 - It is a personal project, built for one living room and shared as is. It has tests, including a fake TV that the
   whole thing is run against, but only one real TV behind it.
