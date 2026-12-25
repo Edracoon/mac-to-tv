@@ -119,7 +119,7 @@ def can_burn_subtitles():
     try:
         out = subprocess.run([server.FFMPEG_SUBS, "-hide_banner", "-filters"], capture_output=True, text=True).stdout
         enc = subprocess.run([server.FFMPEG_SUBS, "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
-        return " subtitles " in out and "h264_videotoolbox" in enc
+        return " subtitles " in out and server.H264[1] in enc
     except OSError:
         return False
 
@@ -183,7 +183,7 @@ class OnTheFakeTV(unittest.TestCase):
         self.assertEqual(fake.calls.count("SetAVTransportURI"), 2)
         self.assertNotIn("Seek", fake.calls)
 
-    @unittest.skipUnless(can_burn_subtitles(), "needs ffmpeg-full (subtitles filter) and the macOS hardware encoder")
+    @unittest.skipUnless(can_burn_subtitles(), "needs an ffmpeg with the subtitles filter and the H.264 encoder of this system")
     def test_subtitle_delay_changed_twice_in_a_row_keeps_the_position(self):
         fake.lag = 1
         self.assertEqual(api("cast", {"path": str(movies / "plain.mp4"), "burn": str(movies / "lines.srt")})[0], 200)
@@ -219,6 +219,13 @@ class OnTheFakeTV(unittest.TestCase):
         self.assertEqual((film["id"], film["duration"]), ("tt1", 30))
         self.assertIn(film["position"], range(8, 12))
         self.assertEqual(api("stats")[1]["plays"], {"movies": 1})
+
+    @unittest.skipUnless(can_burn_subtitles(), "needs the H.264 encoder of this system")
+    def test_a_picture_the_browser_cannot_read_is_re_encoded(self):
+        code, got = api("watch", {"kind": "file", "path": str(movies / "plain.mp4")})  # MPEG-4 picture: re-encoded
+        self.assertEqual((code, got["direct"]), (200, False))
+        with urllib.request.urlopen(f"{base}/watch/{got['token']}/stream?t=0", timeout=20) as r:
+            self.assertIn(b"avc1", r.read(4096))
 
     def test_playing_in_the_browser_sends_nothing_to_the_tv(self):
         if not h264:
